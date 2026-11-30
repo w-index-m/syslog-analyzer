@@ -89,12 +89,20 @@ def parse_rule(line: str) -> dict | None:
 
     ignorecase = "nocase" in line.lower()
     pattern = None
+    dotall = False
     # content（複数あれば .* で連結。順序は出現順）
     contents = [_content_to_regex(c) for c in _CONTENT_RE.findall(line)]
     contents = [c for c in contents if c]
     pcre_m = _PCRE_RE.search(line)
     if contents:
-        pattern = ".{0,300}?".join(contents) if len(contents) > 1 else contents[0]
+        if len(contents) > 1:
+            pattern = ".{0,300}?".join(contents)
+            # 複数contentの連結は、HTTPメソッド/URI/ヘッダー/ボディ等CRLFを
+            # またぐのが通常のため、"."がCRLFも含めて一致するようDOTALLが要る
+            # （無いと実トラフィックでほぼ一致しない）。
+            dotall = True
+        else:
+            pattern = contents[0]
     elif pcre_m:
         pat, pcre_ic = _pcre_to_pattern(pcre_m.group(1))
         if not pat:
@@ -104,8 +112,9 @@ def parse_rule(line: str) -> dict | None:
     else:
         return None  # content も pcre も無いルールは対象外
 
-    if ignorecase and not pattern.startswith("(?i)"):
-        pattern = "(?i)" + pattern
+    flags = ("i" if ignorecase else "") + ("s" if dotall else "")
+    if flags and not pattern.startswith("(?"):
+        pattern = f"(?{flags})" + pattern
 
     classtype = (_CLASS_RE.search(line) or [None, "bad-unknown"])
     classtype = classtype.group(1).lower() if hasattr(classtype, "group") else "bad-unknown"
