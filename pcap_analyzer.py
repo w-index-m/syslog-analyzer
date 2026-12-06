@@ -575,6 +575,12 @@ def scan_ctf_indicators(payload: bytes) -> list:
 import json as _json_ips
 from pathlib import Path as _Path_ips
 
+try:
+    import ahocorasick as _ahocorasick
+    _HAS_AC = True
+except Exception:
+    _HAS_AC = False
+
 _IPS_SIGNATURES_PATH = _Path_ips(__file__).parent / "ips_signatures.json"
 # Snort/Suricata から取り込んだシグネチャ（ips_rule_import.py が生成）。あればマージ。
 _IPS_IMPORTED_PATH = _Path_ips(__file__).parent / "ips_signatures_imported.json"
@@ -588,10 +594,12 @@ def _load_signatures_from(path) -> list:
         return sigs
     for s in doc.get("signatures", []):
         try:
+            pattern_str = s["pattern"]
             sigs.append({
                 "id": s["id"], "cat": s["category"], "sev": s["severity"],
                 "bin": bool(s.get("binary", False)),
-                "re": re.compile(s["pattern"].encode("utf-8")),
+                "re": re.compile(pattern_str.encode("utf-8")),
+                "pattern_str": pattern_str,
                 "cve": s.get("cve", ""), "desc": s.get("description", ""),
                 "action": s.get("recommended_action", ""), "ref": s.get("reference", ""),
                 "source": s.get("source", ""),
@@ -615,13 +623,163 @@ def _load_ips_signatures(path=_IPS_SIGNATURES_PATH) -> list:
     return sigs
 
 
+# ── Aho-Corasickによる事前フィルタ ──────────────────────────────
+# シグネチャ数が増えるほど「全件に正規表現を当てる」コストが線形に増えるため、
+# 各シグネチャから固定文字列(リテラル)断片を抜き出して1本のAho-Corasick索引に
+# まとめ、ペイロードを1回走査するだけで「候補になり得るシグネチャ」を絞り込む。
+# 絞り込みは安全側（見逃し無し）に倒す: AND結合(content連結)・OR結合(a|b|c)の
+# どちらでも「登録したリテラル断片のどれか1つでも含まれていれば候補に残す」
+# ルールにしており、本当に一致するシグネチャを取りこぼすことはない。
+# 最終的な合否判定は、絞り込んだ候補に対してのみ元の正規表現で行う（結果は
+# 索引の有無に関わらず常に同一）。pyahocorasick 未導入時は全件走査にフォールバック。
+_LITERAL_ESCAPES = set(".^$*+?()[]{}|\\-/")
+
+
+def _extract_literal_runs(pattern: str, min_len: int = 3) -> tuple:
+    """
+    パターン文字列から固定文字列断片を抽出する（メタ文字で区切る簡易トークナイザ）。
+    戻り値: (anchors, safe)
+      anchors: 事前フィルタの索引に登録するリテラル一覧。`|`で区切られた
+               分岐ごとに「その分岐内で最も長いリテラル」を1つだけ採用する
+               （GET/POST等、どの分岐にも出てくる短い語を大量登録して
+               フィルタの絞り込み効果が薄れるのを防ぐため）。
+      safe: このシグネチャをAho-Corasickの事前フィルタに使ってよいか。
+            `|`で区切られた分岐（トップレベルに限らずネストも含め全て）の
+            うち、min_len以上のリテラルを1つも持たない分岐が1つでもあると
+            False になる（＝その分岐はどんな文字列断片にも頼らず一致し得る
+            ため、「リテラルが無ければ不一致」という前提が崩れる）。
+            Falseの場合、呼び出し側は事前フィルタを使わず常時検査すること。
+    """
+    m = re.match(r'^\(\?[a-zA-Z]+\)', pattern)
+    body = pattern[m.end():] if m else pattern
+    anchors, cur, seg_runs = [], [], []
+    safe = True
+
+    def _flush_run():
+        if cur:
+            r = "".join(cur)
+            cur.clear()
+            if len(r) >= min_len:
+                seg_runs.append(r)
+
+    def _flush_segment():
+        nonlocal safe
+        _flush_run()
+        if not seg_runs:
+            safe = False
+        else:
+            anchors.append(max(seg_runs, key=len))
+        seg_runs.clear()
+
+    i, n = 0, len(body)
+    while i < n:
+        c = body[i]
+        if c == "\\" and i + 1 < n:
+            nc = body[i + 1]
+            if nc == "x" and i + 3 < n and re.match(r'[0-9a-fA-F]{2}', body[i + 2:i + 4]):
+                try:
+                    cur.append(chr(int(body[i + 2:i + 4], 16)))
+                except ValueError:
+                    pass
+                i += 4
+                continue
+            if nc in _LITERAL_ESCAPES:
+                cur.append(nc)
+                i += 2
+                continue
+            # \s \d \w \b 等のメタ文字クラスはリテラルではないため区切りとする
+            _flush_run()
+            i += 2
+            continue
+        if c == "|":
+            _flush_segment()
+            i += 1
+            continue
+        if c in ".^$*+?()[]{}":
+            _flush_run()
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    _flush_segment()
+    return anchors, safe
+
+
+_AC_CI = None   # 大文字小文字を区別しない索引（(?i)付きシグネチャ用）
+_AC_CS = None   # 大文字小文字を区別する索引
+_AC_ALWAYS: set = set()  # 有効なリテラルが抽出できず、常に検査対象にするインデックス
+
+
+def _build_ac_index(sigs: list) -> None:
+    global _AC_CI, _AC_CS, _AC_ALWAYS
+    _AC_ALWAYS = set()
+    if not _HAS_AC:
+        _AC_CI = None
+        _AC_CS = None
+        return
+    ci_map: dict = {}
+    cs_map: dict = {}
+    for idx, sig in enumerate(sigs):
+        pat = sig.get("pattern_str", "")
+        is_ci = bool(re.match(r'^\(\?[a-zA-Z]*i', pat))
+        runs, safe = _extract_literal_runs(pat)
+        if not runs or not safe:
+            _AC_ALWAYS.add(idx)
+            continue
+        target_map = ci_map if is_ci else cs_map
+        for r in runs:
+            r = r.lower() if is_ci else r
+            if not r:
+                continue
+            # パターンはUTF-8バイト列にエンコードしてコンパイルしている(bin payload照合のため)。
+            # 索引のキーも同じバイト表現にしないと、日本語等の非ASCII文字が
+            # 一致しなくなる（latin-1でバイト列をデコードした探索対象と揃える）。
+            key = r.encode("utf-8", errors="ignore").decode("latin-1")
+            if not key:
+                continue
+            target_map.setdefault(key, set()).add(idx)
+
+    def _mk(automaton_map: dict):
+        if not automaton_map:
+            return None
+        a = _ahocorasick.Automaton()
+        for key, idxset in automaton_map.items():
+            a.add_word(key, idxset)
+        a.make_automaton()
+        return a
+
+    _AC_CI = _mk(ci_map)
+    _AC_CS = _mk(cs_map)
+
+
+def _ac_candidates(targets: list):
+    """Aho-Corasick索引から候補シグネチャのインデックス集合を返す。
+    索引が無ければNoneを返し、呼び出し側は全件走査にフォールバックする。"""
+    if not _HAS_AC or (_AC_CI is None and _AC_CS is None):
+        return None
+    cands = set(_AC_ALWAYS)
+    for tgt in targets:
+        # pyahocorasickの索引はstrキーのため、バイト列は1バイト=1コードポイントで
+        # 可逆なlatin-1でデコードして照合する（utf-8だと不正バイト列で失敗し得る）。
+        text = tgt.decode("latin-1")
+        if _AC_CS is not None:
+            for _, idxset in _AC_CS.iter(text):
+                cands |= idxset
+        if _AC_CI is not None:
+            for _, idxset in _AC_CI.iter(text.lower()):
+                cands |= idxset
+    return cands
+
+
 _IPS_SIGNATURES = _load_ips_signatures()
+_build_ac_index(_IPS_SIGNATURES)
 
 
 def reload_ips_signatures() -> int:
     """シグネチャ定義を再読み込みする（更新後に呼ぶ）。読み込んだ件数を返す。"""
     global _IPS_SIGNATURES
     _IPS_SIGNATURES = _load_ips_signatures()
+    _build_ac_index(_IPS_SIGNATURES)
     return len(_IPS_SIGNATURES)
 
 
@@ -640,7 +798,13 @@ def scan_ips_signatures(payload: bytes) -> list:
     except Exception:
         decoded = chunk
     text_targets = [chunk] if decoded == chunk else [chunk, decoded]
-    for sig in _IPS_SIGNATURES:
+
+    ac_targets = text_targets if is_text else [chunk]
+    candidates = _ac_candidates(ac_targets)
+    indices = range(len(_IPS_SIGNATURES)) if candidates is None else sorted(candidates)
+
+    for i in indices:
+        sig = _IPS_SIGNATURES[i]
         if sig.get("bin"):
             targets = [chunk]
         elif is_text:
