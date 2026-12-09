@@ -4927,6 +4927,8 @@ with tab_pcap:
                     if (_a.get("category") == "スキャナー/攻撃ツール"
                             and _a.get("severity") in ("high", "critical")):
                         _scan_notify_items.append(("scan_tool_ua", _a))
+                for _da in res.get("deception_alerts", []):
+                    _scan_notify_items.append(("deception", _da))
                 for _kind, _item in _scan_notify_items:
                     _src = _item.get("src", "?")
                     notifier.notify_alert(
@@ -4949,6 +4951,19 @@ with tab_pcap:
             _ti_hits = res.get("threat_intel_hits", [])
             _geo_alerts = res.get("geo_alerts", [])
             _asn_hosts = res.get("asn_hosts", [])
+
+            # ── 🍯 デセプション（おとりホスト）検知 ──
+            # decoy_hosts.json が設定されていれば、おとりホストへの/からの通信は
+            # 正規利用では発生し得ないため、検知自体が強い侵害シグナルになる。
+            _deception_alerts = res.get("deception_alerts", [])
+            if _deception_alerts:
+                st.markdown("---")
+                st.markdown("### 🍯 デセプション（おとりホスト）検知")
+                st.caption("設定済みのおとりホスト（decoy_hosts.json）への/からの通信を検知しました。"
+                           "正規の業務利用では発生し得ない通信のため、誤検知率が極めて低い高信頼度の検知です。")
+                for _da in _deception_alerts:
+                    st.error(f"🔴 **おとりホストへの接触を検知**: {_da['detail']}")
+
             if (_ips_alerts or _anomaly_items or _behavior_items or _host_risk
                     or _ti_hits or _geo_alerts or _asn_hosts):
                 st.markdown("---")

@@ -22,6 +22,7 @@ import dpkt
 
 import ai_service_domains as _ai_svc
 import worm_target_ports as _worm_ports
+import deception as _deception
 
 # ══════════════════════════════════════════════════════════════════
 #  アップロード自動解凍（zip/gzip でまとめられた pcap・syslog を展開）
@@ -2162,6 +2163,7 @@ def analyze_pcap(data: bytes) -> dict:
         session_id_correlations  同一ID値が複数フローにまたがって出現した突き合わせ結果
                             （プロトコル不明通信 + HTTPのCookie/ヘッダーの両方が対象）
         ctf_flag_hits       flag{...}パターン/Base64らしき文字列の検出結果（CTF向け）
+        deception_alerts    おとりホスト(decoy_hosts.json)への/からの通信検知（未設定なら空）
         total_packets       int
         capture_start / capture_end  str
         error               str | None
@@ -2178,6 +2180,7 @@ def analyze_pcap(data: bytes) -> dict:
         "dns_tunneling": [],
         "icmp_exfil": [],
         "ips_alerts": [],
+        "deception_alerts": [],
         "worm_propagation": [],
         "lateral_movement_techniques": [],
         "beaconing": [],
@@ -2232,6 +2235,8 @@ def analyze_pcap(data: bytes) -> dict:
     syn_ack_received: set            = set()
     zero_win_count: dict[tuple, int] = defaultdict(int)
     ip_frag_count:  dict[tuple, int] = defaultdict(int)
+    # デセプション(おとりホスト)検知: (src, dst, decoy_ip) -> {count, first_ts}
+    decoy_hits: dict[tuple, dict] = {}
     # TCPウィンドウ制御の原因切り分け用
     # rwnd(受信ウィンドウ)の縮小トレンド: 受信側NIC/CPU/アプリの処理遅延を示す早期兆候
     # （0に達する前の"じわじわ縮小"を捉える。scale係数は接続内で一定のため比率比較で十分）
@@ -2402,6 +2407,18 @@ def analyze_pcap(data: bytes) -> dict:
                 ip  = eth.data
                 src = _ip_str(ip.src)
                 dst = _ip_str(ip.dst)
+
+                # デセプション: おとりホスト宛/おとりホスト発の通信は
+                # 正規利用では発生し得ないため、検知されれば即侵害シグナルとして扱う。
+                if _deception.is_configured():
+                    _decoy_meta = _deception.lookup(dst) or _deception.lookup(src)
+                    if _decoy_meta is not None:
+                        _decoy_ip = dst if _deception.lookup(dst) else src
+                        _dk = (src, dst, _decoy_ip)
+                        _dh = decoy_hits.setdefault(_dk, {
+                            "count": 0, "first_ts": ts, "label": _decoy_meta.get("label", ""),
+                        })
+                        _dh["count"] += 1
 
                 # GeoIP: 外部（非プライベート）IPを送信元・宛先別に記録
                 if not _is_private_ip(src):
@@ -3198,6 +3215,18 @@ def analyze_pcap(data: bytes) -> dict:
                     "count": 1, "description": desc,
                 })
 
+    # デセプション(おとりホスト)検知の確定
+    for (_src, _dst, _decoy_ip), _dh in decoy_hits.items():
+        _label = f"（{_dh['label']}）" if _dh["label"] else ""
+        result["deception_alerts"].append({
+            "src": _src, "dst": _dst, "decoy_ip": _decoy_ip,
+            "severity": "critical", "packet_count": _dh["count"],
+            "timestamp": _ts_str(_dh["first_ts"]),
+            "detail": f"{_src} → {_dst}: おとりホスト{_decoy_ip}{_label}への通信を検知"
+                      f"（{_dh['count']}パケット）— 正規利用では発生し得ないため侵害の可能性が極めて高い",
+        })
+    result["deception_alerts"].sort(key=lambda x: x["packet_count"], reverse=True)
+
     # ポートスキャン / DDoS(SYNフラッド) の兆候検出
     # ・ポートスキャン: 単一送信元IPが多数の異なる宛先ポートへSYNを送信
     # ・SYNフラッド/DDoS: 単一の宛先(IP:ポート)へ多数の送信元IPからSYN未応答が集中
@@ -3865,6 +3894,10 @@ def analyze_pcap(data: bytes) -> dict:
         r["score"] += points
         r["factors"].append(factor)
 
+    for da in result["deception_alerts"]:
+        # おとりホストへの接触は「触れるはずのない場所に触れた」という事実そのものが
+        # 根拠のため、他の検知より大幅に重く配点し、1件でもほぼ確実に重大域へ入れる。
+        _add_risk(da["src"], 70, f"おとりホスト接触:{da['decoy_ip']}")
     for a in result["ips_alerts"]:
         _pts = {"critical": 40, "high": 25, "medium": 12, "low": 5}.get(a["severity"], 5)
         _add_risk(a["src"], _pts, f"IPS検知:{a['category']}")
@@ -5926,6 +5959,7 @@ _ATTACK_FIELD_MAP = {
     "suspicious_destinations": [("T1090", "Proxy")],
     "ja3_reuse":               [("T1071", "Application Layer Protocol")],
     "vpn_tunnel_detections":   [("T1572", "Protocol Tunneling")],
+    "deception_alerts":        [("T1018", "Remote System Discovery")],
 }
 
 # IPSシグネチャID(先頭一致) → 技術ID+技術名。より具体的なものを先に判定する。

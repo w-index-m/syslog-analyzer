@@ -62,6 +62,7 @@ Choose your AI analysis engine from **Gemini / Groq (free tier available) / Clau
 - **🧬 YARA rule scanning**: scans email attachments and files extracted from pcaps against YARA rules (supports importing community-published rulesets)
 - **🗺️ MITRE ATT&CK Navigator export**: maps detection results to ATT&CK Enterprise Matrix technique IDs and exports a Navigator-ready layer JSON
 - **🚨 Threat intelligence**: matches traffic destinations against known-bad IPs/domains from abuse.ch (Feodo Tracker/URLhaus/ThreatFox) and the CINS Army List
+- **🍯 Deception (decoy host) detection**: flags any traffic to/from unused IPs registered locally in `decoy_hosts.json` (sample at `decoy_hosts.example.json`). Since legitimate use never touches a decoy, a single hit immediately pushes that host's risk score into the critical range
 - Device config registration (interface/routing settings as a baseline reference). **FortiGate also supports AI config review** (security concerns, SSL inspection settings, etc.)
 - **📊 Access analytics**: self-hosted visitor count / country breakdown (no IP addresses stored, optional Google Sheets integration)
 - Vendor-specific recommended-settings library
@@ -272,6 +273,8 @@ syslog-analyzer/
 ├── demo_simulator.py       # Demo data generation (syslog/NetFlow/pcap)
 ├── threat_log_summary.py   # Attack-category summary aggregation for UTM/IPS logs
 ├── threat_intel.py         # Threat-intel matching (abuse.ch, etc.)
+├── deception.py            # Deception (decoy host) detection
+├── decoy_hosts.example.json # Sample decoy-host definitions (real config lives locally in decoy_hosts.json)
 ├── geoip.py                # GeoIP (watchlist countries) lookup
 ├── asn.py                  # ASN/cloud/ISP identification
 ├── ai_service_domains.py   # SNI/hostname identification for generative-AI services

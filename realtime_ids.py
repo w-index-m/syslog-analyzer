@@ -187,6 +187,7 @@ _FINDING_FIELDS = [
     ("data_exfil",                  "IDS-EXFIL"),
     ("suspicious_destinations",     "IDS-SUSPDEST"),
     ("threat_intel_hits",           "IDS-THREATINTEL"),
+    ("deception_alerts",            "IDS-DECOY"),
     ("ips_alerts",                  "IDS-SIGNATURE"),
     ("scan_patterns",               "IDS-SCAN"),
     ("vuln_scan_detections",        "IDS-VULNSCAN"),

@@ -10,3 +10,7 @@ user_settings.json
 ips_signatures_imported.json
 threat_intel/downloaded_*.txt
 yara_rules/imported/
+
+# 環境固有・機微情報: おとりホスト(ハニーポット)の実IP一覧
+# （漏れるとおとりの意味が無くなるため。サンプルは decoy_hosts.example.json）
+decoy_hosts.json

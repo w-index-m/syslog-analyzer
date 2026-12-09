@@ -62,6 +62,7 @@ AI解析は **Gemini / Groq（無料枠あり）/ Claude / Ollama（完全ロー
 - **🧬 YARAルールスキャン**：メール添付・pcapから抽出したファイルをYARAルールと照合（コミュニティ公開ルールの取り込みにも対応）
 - **🗺️ MITRE ATT&CK Navigator出力**：検知結果をATT&CK Enterprise Matrixの技術IDにマッピングし、Navigator用レイヤーJSONとして出力
 - **🚨 脅威インテリジェンス**：abuse.ch（Feodo Tracker/URLhaus/ThreatFox）・CINS Army Listの既知不正IP/ドメインと通信先を照合
+- **🍯 デセプション（おとりホスト）検知**：`decoy_hosts.json`（環境ごとにローカル設定、サンプルは`decoy_hosts.example.json`）に登録した未使用IPへの/からの通信を検知。正規利用では発生し得ない通信のため、1件の検知でもホスト別リスクスコアを即座に重大域へ引き上げる
 - 機器コンフィグ登録（インターフェース・ルーティング設定を正常構成として参照）。**FortiGateはAIコンフィグレビュー**（セキュリティ懸念点・SSLインスペクション設定確認等）にも対応
 - **📊 アクセス解析**：公開アプリの訪問者数・国別内訳を自前記録（IPアドレスは保存しない設計、Google Sheets連携オプション）
 - ベンダー別推奨設定集
@@ -272,6 +273,8 @@ syslog-analyzer/
 ├── demo_simulator.py       # デモデータ生成（syslog/NetFlow/pcap）
 ├── threat_log_summary.py   # UTM/IPSログの攻撃カテゴリ別サマリー集計
 ├── threat_intel.py         # 脅威インテリジェンス（abuse.ch等）照合
+├── deception.py            # デセプション（おとりホスト）検知
+├── decoy_hosts.example.json # おとりホスト定義のサンプル（実設定はdecoy_hosts.jsonにローカル配置）
 ├── geoip.py                # GeoIP（監視対象国）判定
 ├── asn.py                  # ASN/クラウド・ISP判定
 ├── ai_service_domains.py   # 生成AIサービスのSNI/ホスト名判定
