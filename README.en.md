@@ -63,6 +63,7 @@ Choose your AI analysis engine from **Gemini / Groq (free tier available) / Clau
 - **🗺️ MITRE ATT&CK Navigator export**: maps detection results to ATT&CK Enterprise Matrix technique IDs and exports a Navigator-ready layer JSON
 - **🚨 Threat intelligence**: matches traffic destinations against known-bad IPs/domains from abuse.ch (Feodo Tracker/URLhaus/ThreatFox) and the CINS Army List
 - **🍯 Deception (decoy host) detection**: flags any traffic to/from unused IPs registered locally in `decoy_hosts.json` (sample at `decoy_hosts.example.json`). Since legitimate use never touches a decoy, a single hit immediately pushes that host's risk score into the critical range
+- **📡 Site statistics & continuous monitoring (e.g. for a Raspberry Pi)**: `site_stats.py` accumulates, in SQLite, per-destination (domain/IP) contact counts, GeoIP country, ASN/cloud provider, and threat-intel matches seen by `realtime_ids.py`'s live capture, and periodically exports them to CSV/JSON. A site is flagged "problem" if it matches threat intelligence, communicates with a watchlist country, or triggers an IPS detection
 - Device config registration (interface/routing settings as a baseline reference). **FortiGate also supports AI config review** (security concerns, SSL inspection settings, etc.)
 - **📊 Access analytics**: self-hosted visitor count / country breakdown (no IP addresses stored, optional Google Sheets integration)
 - Vendor-specific recommended-settings library
@@ -274,6 +275,8 @@ syslog-analyzer/
 ├── threat_log_summary.py   # Attack-category summary aggregation for UTM/IPS logs
 ├── threat_intel.py         # Threat-intel matching (abuse.ch, etc.)
 ├── deception.py            # Deception (decoy host) detection
+├── site_stats.py           # Accumulates destination site stats, exports CSV/JSON (used by realtime_ids.py)
+├── realtime_ids.py         # Live-capture standing IDS (Windows/Linux/macOS; good fit for a Raspberry Pi)
 ├── decoy_hosts.example.json # Sample decoy-host definitions (real config lives locally in decoy_hosts.json)
 ├── geoip.py                # GeoIP (watchlist countries) lookup
 ├── asn.py                  # ASN/cloud/ISP identification

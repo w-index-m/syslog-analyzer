@@ -12,6 +12,14 @@ Streamlit UI / pcap_mcp_server.py（MCP版）と同じ検知エンジンを使�
 「N秒ごとにキャプチャ→まとめて解析」という設計のため、パケット単位の
 即時通知ではなく準リアルタイム（既定30秒間隔）である点に注意。
 
+ラズベリーパイ等、常設のLinux機をゲートウェイ経由で通したトラフィックの
+定点観測に使う用途も想定しており、検知結果とは別に「どんなサイト/IPと
+通信しているか」を site_stats.py 経由でSQLiteに蓄積し、一定間隔で
+CSV/JSONへ書き出す（既定: ./site_stats_reports/ に1日1回）。
+「問題あり」判定は、脅威インテリジェンス一致・監視対象国への通信・
+IPS検知のいずれか1つでも該当すれば true になる。無効化するには
+--no-site-stats を指定する。
+
 要件:
   - Windows: Npcap（https://npcap.com からインストール。Wiresharkに同梱の
     インストーラでも可）。キャプチャ本体は同梱の dumpcap.exe を使う
@@ -35,6 +43,10 @@ Streamlit UI / pcap_mcp_server.py（MCP版）と同じ検知エンジンを使�
 
   # 動作確認用: 既存のpcapファイルを1回だけ解析してsyslog送信（キャプチャツール不要）
   python3 realtime_ids.py --replay-file demo.pcap --syslog-host 127.0.0.1 --syslog-port 5140
+
+  # ラズベリーパイ等での定点観測例（6時間ごとにサイト統計をCSV/JSONへ書き出し）
+  sudo python3 realtime_ids.py --iface eth0 \\
+      --site-stats-dir /home/pi/site_stats_reports --site-stats-export-interval 21600
 """
 import argparse
 import hashlib
@@ -46,8 +58,10 @@ import sys
 import tempfile
 import time
 from datetime import datetime
+from pathlib import Path
 
 import pcap_analyzer
+import site_stats
 
 IS_WINDOWS = platform.system() == "Windows"
 
@@ -209,14 +223,22 @@ def _finding_key(tag: str, item: dict) -> str:
 
 
 def analyze_and_notify(pcap_bytes: bytes, syslog_host: str, syslog_port: int,
-                        facility: int, quiet: bool = False) -> int:
-    """pcapバイト列をanalyze_pcap()に通し、新規検知だけsyslog通知する。戻り値: 通知件数。"""
+                        facility: int, quiet: bool = False,
+                        site_stats_enabled: bool = True) -> int:
+    """pcapバイト列をanalyze_pcap()に通し、新規検知だけsyslog通知する。戻り値: 通知件数。
+    site_stats_enabled=Trueの場合、接続先ドメイン/IPの統計(site_stats.db)も同時に更新する。"""
     if not pcap_bytes:
         return 0
     result = pcap_analyzer.analyze_pcap(pcap_bytes)
     if result.get("error"):
         print(f"[!] 解析エラー: {result['error']}", file=sys.stderr)
         return 0
+
+    if site_stats_enabled:
+        try:
+            site_stats.record(result)
+        except Exception as e:
+            print(f"[!] サイト統計の更新に失敗: {e}", file=sys.stderr)
 
     notified = 0
     for field, tag in _FINDING_FIELDS:
@@ -262,7 +284,14 @@ def main():
     ap.add_argument("--facility", type=int, default=4,
                      help="syslog facility番号(0-23、既定4=security/auth相当)")
     ap.add_argument("--quiet", action="store_true", help="標準出力への経過表示を抑制")
+    ap.add_argument("--no-site-stats", action="store_true",
+                     help="接続先サイト統計(site_stats.db)の記録を無効化する")
+    ap.add_argument("--site-stats-dir", default="./site_stats_reports",
+                     help="サイト統計CSV/JSONの出力先ディレクトリ（既定: ./site_stats_reports）")
+    ap.add_argument("--site-stats-export-interval", type=int, default=86400,
+                     help="サイト統計をCSV/JSONへ書き出す間隔(秒、既定86400=1日)")
     args = ap.parse_args()
+    site_stats_enabled = not args.no_site_stats
 
     if args.list_interfaces:
         list_interfaces(args.capture_tool)
@@ -275,8 +304,13 @@ def main():
         with open(args.replay_file, "rb") as f:
             data = f.read()
         n = analyze_and_notify(data, args.syslog_host, args.syslog_port,
-                               args.facility, quiet=args.quiet)
+                               args.facility, quiet=args.quiet,
+                               site_stats_enabled=site_stats_enabled)
         print(f"完了: {n}件をsyslog通知しました。")
+        if site_stats_enabled:
+            site_stats.export_csv(Path(args.site_stats_dir) / "site_stats.csv")
+            site_stats.export_json(Path(args.site_stats_dir) / "site_stats.json")
+            print(f"サイト統計を {args.site_stats_dir} に書き出しました。")
         return
 
     if not is_elevated():
@@ -287,12 +321,29 @@ def main():
     print(f"[+] インターフェース {args.iface} を{args.interval}秒間隔でキャプチャし、"
           f"検知結果を {args.syslog_host}:{args.syslog_port} へsyslog通知します"
           f"（Ctrl+Cで終了）")
+    if site_stats_enabled:
+        print(f"[+] 接続先サイト統計を{args.site_stats_export_interval}秒間隔で "
+              f"{args.site_stats_dir} へCSV/JSON書き出しします")
+    _last_export = time.monotonic()
     while True:
         try:
             data = capture_snippet(args.iface, args.interval,
                                     bpf_filter=args.filter, capture_tool=args.capture_tool)
             analyze_and_notify(data, args.syslog_host, args.syslog_port,
-                               args.facility, quiet=args.quiet)
+                               args.facility, quiet=args.quiet,
+                               site_stats_enabled=site_stats_enabled)
+            if site_stats_enabled and (time.monotonic() - _last_export
+                                        >= args.site_stats_export_interval):
+                try:
+                    out_dir = Path(args.site_stats_dir)
+                    n_csv = site_stats.export_csv(out_dir / "site_stats.csv")
+                    site_stats.export_json(out_dir / "site_stats.json")
+                    if not args.quiet:
+                        print(f"[{datetime.now().isoformat(timespec='seconds')}] "
+                              f"サイト統計({n_csv}件)を {out_dir} に書き出しました。")
+                except Exception as e:
+                    print(f"[!] サイト統計の書き出しに失敗: {e}", file=sys.stderr)
+                _last_export = time.monotonic()
         except KeyboardInterrupt:
             print("\n[+] 終了します")
             break

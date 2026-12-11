@@ -2164,6 +2164,7 @@ def analyze_pcap(data: bytes) -> dict:
                             （プロトコル不明通信 + HTTPのCookie/ヘッダーの両方が対象）
         ctf_flag_hits       flag{...}パターン/Base64らしき文字列の検出結果（CTF向け）
         deception_alerts    おとりホスト(decoy_hosts.json)への/からの通信検知（未設定なら空）
+        accessed_domains    アクセス先ドメイン一覧（DNS/TLS-SNI/QUIC-SNIから収集、件数降順）
         total_packets       int
         capture_start / capture_end  str
         error               str | None
@@ -2181,6 +2182,7 @@ def analyze_pcap(data: bytes) -> dict:
         "icmp_exfil": [],
         "ips_alerts": [],
         "deception_alerts": [],
+        "accessed_domains": [],
         "worm_propagation": [],
         "lateral_movement_techniques": [],
         "beaconing": [],
@@ -3954,6 +3956,15 @@ def analyze_pcap(data: bytes) -> dict:
         # アジア優勢・同数・地域判定不能（汎用TLDのみ）は日本語を既定（日本向けツールのため）
         result["suggested_lang"] = "ja"
     result["region_hint"] = {"asian_domains": _asian, "western_domains": _western}
+
+    # アクセス先ドメイン一覧（DNS/TLS-SNI/QUIC-SNIから収集）を外部公開用に整形。
+    # サイト統計・継続監視用途（site_stats.py等）で使う。
+    for _dom, _info in accessed_domains.items():
+        result["accessed_domains"].append({
+            "domain": _dom, "clients": sorted(_info["clients"])[:10],
+            "count": _info["count"], "via": sorted(_info["via"]),
+        })
+    result["accessed_domains"].sort(key=lambda x: x["count"], reverse=True)
 
     # ── 脅威インテリジェンス照合（abuse.ch等の既知C2/マルウェアIP・ドメイン） ──
     try:

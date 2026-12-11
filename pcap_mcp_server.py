@@ -59,6 +59,7 @@ _TRIM_FIELDS = [
     "icmp_redirects", "rip_packets", "arp_anomalies", "quic_sessions",
     "industrial_alerts", "lateral_movement_techniques", "asn_hosts",
     "vpn_tunnel_detections", "vuln_scan_detections", "deception_alerts",
+    "accessed_domains",
 ]
 
 

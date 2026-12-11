@@ -1,6 +1,8 @@
 __pycache__/
 *.pyc
 syslog.db
+site_stats.db
+site_stats_reports/
 venv/
 .venv/
 user_settings.json
