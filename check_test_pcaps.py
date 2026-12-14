@@ -278,11 +278,29 @@ def main() -> int:
     n_all = len(re.findall(r"^alert ", RULES.read_text(encoding="utf-8"), re.M))
     print(f"内蔵エンジンが取り込めたテストルール: {len(imported)}/{n_all} 本（N/A は取り込めないルール）/ versions: {ext['versions'] or '(external engines not run)'}")
     print(f"追加ルール: {', '.join(Path(p).name for p in extra_paths)}（内蔵エンジンが取り込めたのは {len(extra_imported)} 本）")
+    # 普通の通信で当たった追加ルールは、どのルールか分かるように msg を出す
+    fp_sids = sorted({int(x) for r in rows if not r[0].startswith("attack") and r[7].startswith("FP")
+                      for x in re.findall(r"\d{4,}", r[7])})
+    if fp_sids:
+        msgs = _rule_msgs(extra_paths)
+        print("普通の通信で当たった追加ルール / extra rules that fired on benign pcaps:")
+        for sid in fp_sids:
+            print(f"  {sid}: {msgs.get(sid, '?')}")
     print("外れ: " + str(fails) if fails else "すべて期待どおり")
 
     if args.markdown:
         _write_markdown(Path(args.markdown), rows, ext["versions"])
     return 1 if fails else 0
+
+
+def _rule_msgs(paths):
+    msgs = {}
+    for p in paths:
+        for line in Path(p).read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = re.search(r'msg:"([^"]*)".*?\bsid:(\d+)', line)
+            if m:
+                msgs[int(m.group(2))] = m.group(1)
+    return msgs
 
 
 def _only(got, keep):
