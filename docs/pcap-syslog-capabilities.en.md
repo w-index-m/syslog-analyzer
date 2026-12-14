@@ -3,6 +3,8 @@
 🌐 English (this page) / [日本語](pcap-syslog-capabilities.ja.md)
 📊 Slides: [English](slides/pcap-syslog-capabilities.en.pptx) / [日本語](slides/pcap-syslog-capabilities.ja.pptx)
 
+> 🎄 Written for a 2026 Christmas Advent Calendar. It maps out what packets and syslog can tell you, for year-end troubleshooting or a holiday CTF.
+
 This page maps out, from the code in this repository (mainly `pcap_analyzer.py`, `syslog_server.py`, `parsers/`, `analyzer.py` and `app.py`),
 **what you learn when you hand it a pcap** and **what it does once it receives syslog**.
 Only features that are implemented in the code are listed (as of `main`, December 2026).
@@ -389,3 +391,5 @@ flowchart LR
 - tshark, llmshark and MCP work only where each is installed separately. The cloud version (Streamlit Cloud) cannot receive syslog or SNMP; run it locally for that.
 
 > This page was written by reading the code. The features shown were not run specifically to produce this page.
+
+🎄 Merry Christmas, and happy holidays!

@@ -35,6 +35,8 @@ const T = {
     coverTitle: "パケットキャプチャと\nsyslog 受信でできること",
     sub: "syslog-analyzer（NetScore AI）の機能を図解",
     date: "2026年12月 ・ コードを読んで作成",
+    advent: "🎄 クリスマス・アドベントカレンダー 2026 向け",
+    xmas: "🎄 メリークリスマス！",
     foot: "syslog-analyzer ・ pcap と syslog でできること",
     s2: "全体像：pcap と syslog、2つの入り口",
     in: "入力", eng: "解析エンジン", out: "見られるもの",
@@ -100,6 +102,8 @@ const T = {
     coverTitle: "What packet captures and\nreceived syslog can do",
     sub: "syslog-analyzer (NetScore AI), illustrated",
     date: "December 2026 · written from the code",
+    advent: "🎄 For a 2026 Christmas Advent Calendar",
+    xmas: "🎄 Merry Christmas!",
     foot: "syslog-analyzer · pcap and syslog capabilities",
     s2: "Big picture: two ways in, pcap and syslog",
     in: "Inputs", eng: "Engines", out: "What you see",
@@ -222,6 +226,7 @@ async function icon(name, color, size = 256) {
     const s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: LANG === "ja" ? "はじめに" : "Intro" });
     s.addText(T.coverTitle || T.deckTitle, { placeholder: "title" });
     s.addText(T.sub, { placeholder: "body" });
+    s.addText(T.advent, { x: 0.6, y: 4.2, w: 8.8, h: 0.4, fontSize: 14, bold: true, color: COL.amber, margin: 0, isTextBox: true });
     s.addText(T.date, { x: 0.6, y: 4.6, w: 8.8, h: 0.4, fontSize: 12, color: COL.line, margin: 0, isTextBox: true });
     s.addImage({ data: await icon("FaProjectDiagram", COL.amber), x: 0.6, y: 0.7, w: 0.7, h: 0.7 });
   }
@@ -413,7 +418,8 @@ async function icon(name, color, size = 256) {
     const s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: LANG === "ja" ? "連携と注意点" : "Links and limits" });
     s.addText(T.s13, { x: 0.6, y: 0.35, w: 8.8, h: 0.6, fontSize: 26, bold: true, color: COL.paper, margin: 0, isTextBox: true });
     s.addText(T.cav.map((t, i) => ({ text: t, options: { bullet: true, breakLine: i < T.cav.length - 1 } })), { x: 0.6, y: 1.05, w: 8.8, h: 3.6, fontSize: 14, color: COL.paper, paraSpaceAfter: 4, margin: 0, valign: "top", isTextBox: true });
-    s.addText(T.note, { x: 0.6, y: 4.75, w: 8.8, h: 0.4, fontSize: 11, italic: LANG !== "ja", color: COL.mint, margin: 0, isTextBox: true });
+    s.addText(T.xmas, { x: 7.0, y: 4.75, w: 2.4, h: 0.4, fontSize: 14, bold: true, color: COL.amber, align: "right", margin: 0, isTextBox: true });
+    s.addText(T.note, { x: 0.6, y: 4.75, w: 6.3, h: 0.4, fontSize: 11, italic: LANG !== "ja", color: COL.mint, margin: 0, isTextBox: true });
   }
 
   await pres.writeFile({ fileName: OUT });

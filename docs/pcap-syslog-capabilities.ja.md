@@ -3,6 +3,8 @@
 🌐 [English version](pcap-syslog-capabilities.en.md) / 日本語（このページ）
 📊 スライド版: [日本語](slides/pcap-syslog-capabilities.ja.pptx) / [English](slides/pcap-syslog-capabilities.en.pptx)
 
+> 🎄 この記事は、2026 年のクリスマス・アドベントカレンダー向けに書きました。パケットと syslog から何が見えるのかを 1 枚の地図にしたので、年末の調べものや CTF のお供にどうぞ。
+
 このページは、このリポジトリのコード（主に `pcap_analyzer.py`・`syslog_server.py`・`parsers/`・`analyzer.py`・`app.py`）を読んで、
 **pcap を渡すと何が分かるか** と **syslog を受信すると何ができるか** を図にまとめたものです。
 コードに実装があるものだけを書いています（2026-12 時点の `main`）。
@@ -389,3 +391,5 @@ flowchart LR
 - tshark・llmshark・MCP は、それぞれ別途インストールした環境でだけ動きます。クラウド版（Streamlit Cloud）では syslog / SNMP の受信はできず、ローカル起動が必要です。
 
 > このページはコードを読んで作成しました。図に書いた機能をこのページのために実行して確かめたわけではありません。
+
+🎄 メリークリスマス！ 良い年末をお過ごしください。
