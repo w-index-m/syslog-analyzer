@@ -133,7 +133,18 @@ ET Open has tens of thousands of enabled rules, and Suricata needs several hundr
 
 ### About Snort
 
-Snort is not installed in the published environments. Debian, which both Streamlit Cloud and the Docker image are based on, has no Snort package, and Snort 3 has to be built from source. To use Snort, install it locally and use "run it here", or import a result file produced elsewhere.
+The Streamlit Cloud version does not include Snort. Its Debian base has no Snort package, and Snort 3 has to be built from source, which `packages.txt` can't do.
+
+The Docker image builds Snort 3 from source while the image is built (the `snort-build` stage in `Dockerfile`).
+
+| Item | Details |
+|---|---|
+| Versions | libdaq 3.0.29 and Snort 3.13.3.0 (override with `docker build --build-arg SNORT_VERSION=… --build-arg LIBDAQ_VERSION=…`) |
+| Location | `/opt/snort3` (`snort` is on `PATH`; `SNORT_CONFIG` is `/opt/snort3/etc/snort/snort.lua`) |
+| Rules | Snort 3 Community Rules are fetched into `/data/ids-rules` the first time you press "▶ Snort で解析" |
+| Build time | Building Snort 3 takes several minutes or more. For a quick build without Snort, use `docker build --target app-base .` |
+
+The Snort 3 build in the Docker image has not been run yet. If the first build fails, fix it from that build log.
 
 ## Settings for running from the app
 
@@ -168,4 +179,4 @@ python3 test_external_ids.py     # import tests, plus run tests when suricata / 
 suricata -r scen_pcap_showcase.pcap -S samples/external_ids/demo.rules -l out -k none
 ```
 
-Tested with: Suricata 7.0.3 and Snort 2.9.20 (both from Ubuntu 24.04 apt) run against a real pcap. Suricata also ran as a non-root user with the low-memory setting. Not tested: starting on Streamlit Cloud or from the Docker image, and running with all of ET Open (including its memory use). Snort 3 was checked by importing a sample written in its documented alert_json layout only.
+Tested with: Suricata 7.0.3 and Snort 2.9.20 (both from Ubuntu 24.04 apt) run against a real pcap. Suricata also ran as a non-root user with the low-memory setting. Not tested: starting on Streamlit Cloud or from the Docker image, running with all of ET Open (including its memory use), and the Snort 3 build in Docker. Snort 3 was checked by importing a sample written in its documented alert_json layout only.

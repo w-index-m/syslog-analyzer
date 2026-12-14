@@ -133,7 +133,18 @@ ET Open は有効なルールだけで数万件あり、Suricata は読み込み
 
 ### Snort について
 
-Snort は公開環境には入れていません。Streamlit Cloud と Docker のもとになっている Debian には Snort のパッケージが無く、Snort 3 はソースからのビルドが必要なためです。Snort を使うときは、手元に入れて「その場で実行」するか、別の場所で動かした結果ファイルを取り込んでください。
+Streamlit Cloud 版には Snort を入れていません。土台の Debian には Snort のパッケージが無く、Snort 3 はソースからのビルドが必要で、`packages.txt` では入れられないためです。
+
+Docker 版は、イメージを作るときに Snort 3 をソースからビルドして入れます（`Dockerfile` の `snort-build` 段）。
+
+| 項目 | 内容 |
+|---|---|
+| 版 | libdaq 3.0.29・Snort 3.13.3.0（`docker build --build-arg SNORT_VERSION=… --build-arg LIBDAQ_VERSION=…` で変えられます） |
+| 入る場所 | `/opt/snort3`（`snort` は `PATH` に入り、`SNORT_CONFIG` は `/opt/snort3/etc/snort/snort.lua`） |
+| ルール | Snort 3 Community Rules を、初めて「▶ Snort で解析」を押したときに `/data/ids-rules` へ取得 |
+| ビルド時間 | Snort 3 のビルドに数分から十数分かかります。急ぐときは `docker build --target app-base .` で Snort 無しのイメージを作れます |
+
+Docker 版での Snort 3 のビルドは、まだ一度も実際に通していません。最初のビルドで失敗したら、そのログを見て直してください。
 
 ## アプリからその場で動かすときの設定
 
@@ -168,4 +179,4 @@ python3 test_external_ids.py     # 取り込みのテスト。suricata / snort �
 suricata -r scen_pcap_showcase.pcap -S samples/external_ids/demo.rules -l out -k none
 ```
 
-確認した組み合わせ: Suricata 7.0.3 と Snort 2.9.20（どちらも Ubuntu 24.04 の apt）で実際に pcap を読ませています。Suricata は root 以外のユーザー・省メモリ設定でも動くことを確かめました。Streamlit Cloud と Docker イメージでの起動、ET Open 全体での実行とメモリ量は確かめていません。Snort 3 は、ドキュメントどおりの alert_json の形で作ったサンプルで取り込みだけを確認しています。
+確認した組み合わせ: Suricata 7.0.3 と Snort 2.9.20（どちらも Ubuntu 24.04 の apt）で実際に pcap を読ませています。Suricata は root 以外のユーザー・省メモリ設定でも動くことを確かめました。Streamlit Cloud と Docker イメージでの起動、ET Open 全体での実行とメモリ量、Docker での Snort 3 のビルドは確かめていません。Snort 3 は、ドキュメントどおりの alert_json の形で作ったサンプルで取り込みだけを確認しています。
