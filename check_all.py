@@ -8,6 +8,8 @@
   3. IPSシグネチャ  - ips_signatures.json / ips_signatures_imported.json が
                       正しいJSONで、各パターンが実際の読み込みと同じ
                       encode("utf-8") 経由で re.compile できるか
+  4. IPS検知テスト  - test_ips_signatures.py で、攻撃らしい要求に当たり
+                      普通の要求に当たらないか
 
 実行:  python3 check_all.py
 終了コード: 全チェック合格時 0 / いずれか失敗時 1
@@ -113,6 +115,20 @@ def check_ips_signatures() -> Result:
     return r
 
 
+def check_ips_detection() -> Result:
+    r = Result("IPS検知テスト")
+    t0 = time.time()
+    proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "test_ips_signatures.py")],
+        capture_output=True, text=True, cwd=REPO_ROOT,
+    )
+    r.elapsed = time.time() - t0
+    lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
+    r.ok = proc.returncode == 0
+    r.detail = "\n".join([lines[-1] if lines else "出力なし"] + [f"  - {ln}" for ln in lines[:-1]])
+    return r
+
+
 def print_result(r: Result):
     status = "PASS" if r.ok else "FAIL"
     print(f"[{status}] {r.name:<14} {r.detail.splitlines()[0]:<40} ({r.elapsed:.1f}s)")
@@ -123,7 +139,7 @@ def print_result(r: Result):
 
 def main():
     t0 = time.time()
-    results = [check_syntax(), check_tests(), check_ips_signatures()]
+    results = [check_syntax(), check_tests(), check_ips_signatures(), check_ips_detection()]
     print("=" * 70)
     for r in results:
         print_result(r)
