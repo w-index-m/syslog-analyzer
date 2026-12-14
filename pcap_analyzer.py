@@ -803,6 +803,28 @@ def _is_private_ip(ip: str) -> bool:
             or o[0] == 127 or (o[0] == 169 and o[1] == 254) or o[0] == 0)
 
 
+_WIN_PING_FILLER = b"abcdefghijklmnopqrstuvw"
+
+
+def _is_ping_filler(payload: bytes) -> bool:
+    """OS の ping が入れる決まった詰め物か（ICMP 持ち出しの誤検知防止）。
+
+    Windows: abcdefghijklmnopqrstuvw の繰り返し / Linux・BSD: 先頭 8 バイト（時刻）の後が連番 /
+    同じバイトの繰り返し（ping -p など）
+    """
+    if not payload:
+        return True
+    n = len(payload)
+    if payload == (_WIN_PING_FILLER * (n // len(_WIN_PING_FILLER) + 1))[:n]:
+        return True
+    if len(set(payload)) == 1:
+        return True
+    for body in (payload, payload[8:], payload[16:]):
+        if len(body) >= 8 and all((body[i + 1] - body[i]) % 256 == 1 for i in range(len(body) - 1)):
+            return True
+    return False
+
+
 def _ts_str(ts: float) -> str:
     try:   return datetime.utcfromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
     except Exception: return str(ts)
@@ -2272,10 +2294,30 @@ def analyze_pcap(data: bytes) -> dict:
             return False
         return None
 
+    # 取り込みルールの threshold / detection_filter（同じ相手で何秒に何回）の状態
+    _count_filter_hits: dict = {}
+    _count_filters = {s["id"]: s["snort"]["count_filter"] for s in _IPS_SIGNATURES
+                      if s.get("snort") and s["snort"].get("count_filter")}
+
+    def _passes_count_filter(sig_id, src, dst, ts):
+        cf = _count_filters.get(sig_id)
+        if cf is None or cf["type"] == "limit":
+            return True
+        who = {"by_src": src, "by_dst": dst, "by_both": (src, dst)}.get(cf["track"], "")
+        times = _count_filter_hits.setdefault((sig_id, who), [])
+        times.append(ts)
+        while times and ts - times[0] > cf["seconds"]:
+            times.pop(0)
+        if cf["type"] == "detection_filter":
+            return len(times) > cf["count"]
+        return len(times) >= cf["count"]
+
     def _record_ips(proto_name, src, dst, sp, dp, payload, ts):
         _ctx = {"proto": proto_name, "src": src, "dst": dst, "sp": sp, "dp": dp,
                 "to_server": _guess_to_server(proto_name, src, dst, sp, dp)}
         for sig in scan_ips_signatures(payload, _ctx):
+            if not _passes_count_filter(sig["sig_id"], src, dst, ts):
+                continue
             key = (src, dst, dp, sig["sig_id"])
             entry = ips_hits.get(key)
             if entry is None:
@@ -2626,6 +2668,11 @@ def analyze_pcap(data: bytes) -> dict:
                             _ne["src_ips"].add(src)
                             _ne["count"] += 1
 
+                    # TLS ポートの平文（復号した通信のミラー・設定ミス等）も IPS では見る。
+                    # TLS のレコード（先頭が 0x14〜0x17 0x03）は暗号文なので見ない
+                    if (data_len > 0 and (sport in TLS_PORTS or dport in TLS_PORTS)
+                            and not (0x14 <= tcp.data[0] <= 0x17 and data_len > 1 and tcp.data[1] == 0x03)):
+                        _record_ips("TCP", src, dst, sport, dport, bytes(tcp.data), ts)
                     # CTF flag{...}/Base64候補の検出（暗号化されたTLSポートは除く）
                     if data_len > 0 and not (sport in TLS_PORTS or dport in TLS_PORTS):
                         for _ctf_hit in scan_ctf_indicators(bytes(tcp.data)):
@@ -3659,6 +3706,8 @@ def analyze_pcap(data: bytes) -> dict:
     # データ持ち出しの疑い。通常のping(連番バイトや固定パターン)は無視する。
     _icmp_pair_hits: dict = {}
     for e in icmp_echo_payloads:
+        if _is_ping_filler(e["payload"]):
+            continue
         _hits = scan_ctf_indicators(e["payload"])
         _ml = multi_layer_decode(e["payload"])
         _has_data = bool(_hits) or bool(_ml.get("flag"))

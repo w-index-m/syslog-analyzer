@@ -119,6 +119,31 @@ class RuleParseError(ValueError):
     pass
 
 
+def _parse_count_filter(kind: str, v: str):
+    """threshold / detection_filter を {kind, type, track, count, seconds} にする。読めなければ None。
+
+    detection_filter: 同じ相手で seconds 秒内に count 回を超えた分から警告
+    threshold type threshold / both: seconds 秒内に count 回そろったら警告
+    threshold type limit: 先頭 count 回だけ警告（集約して表示するので件数の絞り込みは不要）
+    """
+    d = {}
+    for part in (v or "").split(","):
+        bits = part.strip().split(None, 1)
+        if len(bits) == 2:
+            d[bits[0].lower()] = bits[1].strip().lower()
+    track = d.get("track", "")
+    try:
+        count, seconds = int(d["count"]), float(d["seconds"])
+    except (KeyError, ValueError):
+        return None
+    if track not in ("by_src", "by_dst", "by_rule", "by_both"):
+        return None
+    typ = "detection_filter" if kind == "detection_filter" else d.get("type", "")
+    if typ not in ("detection_filter", "threshold", "both", "limit"):
+        return None
+    return {"type": typ, "track": track, "count": count, "seconds": seconds}
+
+
 # ───────────────────────── ルール文字列の分解 ─────────────────────────
 
 def _split_options(body: str) -> list:
@@ -457,6 +482,12 @@ def compile_rule(line: str, ip_vars: dict | None = None, port_vars: dict | None 
                 rule["unsupported"].append(f"flowbits:{v}")
         elif k == "noalert":
             rule["noalert"] = True
+        elif k in ("threshold", "detection_filter"):
+            cf = _parse_count_filter(k, v)
+            if cf is None:
+                rule["unsupported"].append(f"{k}:{v}")
+            else:
+                rule["count_filter"] = cf
         elif k in _IGNORED:
             continue
         else:
