@@ -1,0 +1,67 @@
+# テスト用 pcap で検知を確かめる（公開ルール ET Open と SSLBL の JA3 一覧も使う）
+# Check detections with the synthetic test pcaps, plus ET Open rules and the SSLBL JA3 list.
+#
+# pcap はファイルから読むだけで、どこにも通信を送らない。外に出るのはルールと一覧のダウンロードだけ。
+# The pcaps are only read from disk; the only network access is downloading the ruleset and the JA3 list.
+name: test-pcaps
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-pcaps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt pytest
+
+      - name: Install Suricata and Snort 2 (Ubuntu packages)
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q suricata snort
+          suricata -V
+          snort -V 2>&1 | grep -i version || true
+
+      - name: Download ET Open (Suricata 7.0.3) and the SSLBL JA3 list
+        run: |
+          mkdir -p "$RUNNER_TEMP/feeds"
+          cd "$RUNNER_TEMP/feeds"
+          curl -fsSL --retry 3 -o et.tar.gz https://rules.emergingthreats.net/open/suricata-7.0.3/emerging.rules.tar.gz
+          tar xzf et.tar.gz
+          cat rules/*.rules > et-open.rules
+          echo "ET Open: $(grep -c '^alert' et-open.rules) enabled rules"
+          curl -fsSL --retry 3 -o ja3_fingerprints.csv https://sslbl.abuse.ch/blacklist/ja3_fingerprints.csv
+          echo "SSLBL JA3: $(grep -cE '^[0-9a-f]{32}' ja3_fingerprints.csv) fingerprints"
+
+      - name: Offline checks (check_all.py)
+        run: python check_all.py
+
+      - name: Test pcaps with ET Open + SSLBL JA3
+        run: |
+          python check_test_pcaps.py \
+            --extra-rules "$RUNNER_TEMP/feeds/et-open.rules" \
+            --ja3-list "$RUNNER_TEMP/feeds/ja3_fingerprints.csv" \
+            --markdown "$RUNNER_TEMP/results.md"
+
+      - name: Results to job summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/results.md" ]; then cat "$RUNNER_TEMP/results.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-pcaps-results
+          path: ${{ runner.temp }}/results.md
+          if-no-files-found: ignore

@@ -23,6 +23,26 @@ import demo_simulator as sim
 import pcap_analyzer
 from parsers import parse_syslog
 
+try:
+    import pytest
+except ImportError:  # スクリプトとして直接実行する場合は pytest なしでよい
+    pytest = None
+
+if pytest is not None:
+    @pytest.fixture(autouse=True, scope="module")
+    def _temp_db(tmp_path_factory):
+        """pytest で実行したとき、logs テーブルを持つ一時DBを使う。
+
+        main() を通らないと init_db() が呼ばれず「no such table: logs」になるため。
+        一時DBにすることで、手元の syslog.db の中身を clear_logs() で消さない。
+        """
+        orig = (db.DB_PATH, sim.DB_PATH)
+        db.DB_PATH = sim.DB_PATH = tmp_path_factory.mktemp("db") / "test_syslog.db"
+        db.init_db()
+        yield
+        db.DB_PATH, sim.DB_PATH = orig
+
+
 PASS = 0
 FAIL = 0
 FAILURES = []
