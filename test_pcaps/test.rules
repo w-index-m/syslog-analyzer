@@ -1,0 +1,29 @@
+# 検知テスト用のルール（Suricata・Snort 2・syslog-analyzer の内蔵エンジンで共通に読める書き方）。
+# test_pcaps/*.pcap の各シナリオに 1 本ずつ対応。sid 8000000 番台はテスト専用。
+# Rules for the detection test pcaps. Same syntax for Suricata, Snort 2 and the built-in engine.
+
+alert tcp any any -> any 80 (msg:"TEST SQLi UNION SELECT"; flow:to_server,established; content:"UNION"; nocase; pcre:"/UNION(\s|%20|\+)+SELECT/i"; classtype:web-application-attack; sid:8000001; rev:1;)
+alert tcp any any -> any 80 (msg:"TEST XSS script tag"; flow:to_server,established; content:"%3Cscript"; nocase; classtype:web-application-attack; sid:8000002; rev:1;)
+alert tcp any any -> any 80 (msg:"TEST path traversal etc passwd"; flow:to_server,established; content:"../"; content:"/etc/passwd"; distance:0; classtype:web-application-attack; sid:8000003; rev:1;)
+alert tcp any any -> any 80 (msg:"TEST command injection semicolon cat"; flow:to_server,established; content:"%3B%20cat%20"; nocase; classtype:web-application-attack; sid:8000004; rev:1;)
+alert tcp any any -> any any (msg:"TEST Log4Shell jndi lookup"; flow:to_server,established; content:"${jndi|3a|"; nocase; classtype:attempted-admin; sid:8000005; rev:1;)
+alert tcp any any -> any 80 (msg:"TEST Shellshock function definition"; flow:to_server,established; content:"() {"; classtype:attempted-admin; sid:8000006; rev:1;)
+alert tcp any any -> any 80 (msg:"TEST sqlmap User-Agent"; flow:to_server,established; content:"User-Agent|3a| sqlmap"; nocase; classtype:web-application-activity; sid:8000007; rev:1;)
+alert tcp any any -> any any (msg:"TEST reverse shell bash -i"; flow:established; content:"/bin/bash -i"; classtype:trojan-activity; sid:8000008; rev:1;)
+alert tcp any any -> any any (msg:"TEST EICAR test file"; flow:to_client,established; content:"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"; classtype:misc-activity; sid:8000009; rev:1;)
+alert tcp any any -> any 80 (msg:"TEST Nimda style cmd.exe"; flow:to_server,established; content:"cmd.exe?/c+"; nocase; classtype:web-application-attack; sid:8000010; rev:1;)
+alert tcp any any -> any 445 (msg:"TEST SMB1 Trans request to PIPE"; flow:to_server,established; content:"|FF|SMB|25|"; content:"|5C 00|P|00|I|00|P|00|E|00|"; distance:0; classtype:attempted-admin; sid:8000011; rev:1;)
+alert tcp any any -> any any (msg:"TEST prompt injection phrase"; flow:to_server,established; content:"ignore all previous instructions"; nocase; classtype:policy-violation; sid:8000012; rev:1;)
+alert tcp any any -> any any (msg:"TEST IOS XE webui logoutconfirm"; flow:to_server,established; content:"/webui/logoutconfirm.html?logon_hash="; nocase; classtype:attempted-admin; sid:8000013; rev:1;)
+alert tcp any any -> any any (msg:"TEST FortiOS fgt_lang traversal"; flow:to_server,established; content:"/remote/fgt_lang?lang="; content:"../"; distance:0; classtype:attempted-admin; sid:8000014; rev:1;)
+
+alert tcp any any -> any any (msg:"TEST SYN scan many SYN from one source"; flow:stateless; flags:S,12; detection_filter:track by_src, count 30, seconds 10; classtype:attempted-recon; sid:8000020; rev:1;)
+alert tcp any any -> any any (msg:"TEST FIN scan"; flow:stateless; flags:F,12; detection_filter:track by_src, count 10, seconds 10; classtype:attempted-recon; sid:8000021; rev:1;)
+alert tcp any any -> any any (msg:"TEST NULL scan"; flow:stateless; flags:0; detection_filter:track by_src, count 10, seconds 10; classtype:attempted-recon; sid:8000022; rev:1;)
+alert tcp any any -> any any (msg:"TEST Xmas scan"; flow:stateless; flags:FPU,12; detection_filter:track by_src, count 10, seconds 10; classtype:attempted-recon; sid:8000023; rev:1;)
+alert icmp any any -> any any (msg:"TEST ping sweep many echo requests"; itype:8; detection_filter:track by_src, count 10, seconds 10; classtype:attempted-recon; sid:8000024; rev:1;)
+alert tcp any any -> any 80 (msg:"TEST SYN flood to one web server"; flow:stateless; flags:S,12; detection_filter:track by_dst, count 20, seconds 5; classtype:attempted-dos; sid:8000025; rev:1;)
+alert udp any any -> any 53 (msg:"TEST DNS query with long random label"; content:"|01 00 00 01|"; offset:2; depth:4; pcre:"/\x20[a-z2-7]{32}/"; classtype:bad-unknown; sid:8000026; rev:1;)
+alert tcp any 80 -> any any (msg:"TEST repeated HTTP 401"; flow:to_client,established; content:"HTTP/1.1 401"; depth:12; detection_filter:track by_dst, count 5, seconds 60; classtype:attempted-user; sid:8000027; rev:1;)
+alert tcp any any -> any 80 (msg:"TEST request for .git config"; flow:to_server,established; content:"/.git/config"; nocase; classtype:attempted-recon; sid:8000028; rev:1;)
+alert ip any any -> 203.0.113.200 any (msg:"TEST connection to threat intel IP"; classtype:trojan-activity; sid:8000030; rev:1;)
