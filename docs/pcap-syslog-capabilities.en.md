@@ -2,6 +2,7 @@
 
 🌐 English (this page) / [日本語](pcap-syslog-capabilities.ja.md)
 📊 Slides: [English](slides/pcap-syslog-capabilities.en.pptx) / [日本語](slides/pcap-syslog-capabilities.ja.pptx)
+🎬 Explainer video (Japanese narration): [how pcap analysis works, with synthetic packets (2 min 41 s)](videos/pcap-analysis-explainer.mp4) ([notes](videos/README.md))
 
 > 🎄 Written for a 2026 Christmas Advent Calendar. It maps out what packets and syslog can tell you, for year-end troubleshooting or a holiday CTF.
 

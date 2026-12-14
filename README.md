@@ -21,7 +21,7 @@ FortiGate/Palo Alto/CiscoなどのUTM/IPSログから侵入検知・マルウェ
 >
 > 🧪 **Suricata・Snort に pcap を読ませた結果を取り込んで表示する手順は [docs/external-ids.ja.md](docs/external-ids.ja.md)**
 >
-> 🗺️ **パケットキャプチャと syslog 受信でできることの図解は [docs/pcap-syslog-capabilities.ja.md](docs/pcap-syslog-capabilities.ja.md)**（スライド版: [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx) / [English](docs/slides/pcap-syslog-capabilities.en.pptx)）
+> 🗺️ **パケットキャプチャと syslog 受信でできることの図解は [docs/pcap-syslog-capabilities.ja.md](docs/pcap-syslog-capabilities.ja.md)**（スライド版: [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx) / [English](docs/slides/pcap-syslog-capabilities.en.pptx)、解説動画: [pcap 解析のしくみ](docs/videos/pcap-analysis-explainer.mp4)）
 
 役に立ったら ⭐ **Star** をいただけると嬉しいです。
 
