@@ -60,7 +60,7 @@ AI解析は **Gemini / Groq（無料枠あり）/ Claude / Ollama（完全ロー
 - **🎯 検知した攻撃サマリー**：FortiGate/Palo Alto等のUTM/IPSログのタグを横断集計し、攻撃カテゴリ別の検知件数・遮断済み/未遮断・攻撃元IPをまとめて表示
 - SNMP Trap受信・SNMPポーリング（スループット差分計算・64bitカウンタ対応・閾値監視）
 - AI解析結果の品質チェック（LLM-as-a-Judge）
-- **🛡️ IPS/IDS的検査**：シグネチャ型（1600件超）・アノマリ型（ポートスキャン/DDoS/DNSトンネリング/**脆弱性スキャン**）・振る舞い型（横展開8手口＝PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer、C2ビーコニング、データ持ち出し）・脅威インテリジェンス照合をホスト別リスクスコアに集約
+- **🛡️ IPS/IDS的検査**：シグネチャ型（1600件超。取り込んだSnort/Suricataルールはポート・向き・content位置どおりに照合）・アノマリ型（ポートスキャン〈SYN・FIN/NULL/Xmas・UDP〉/ping・ARPスイープ/DDoS/DNSトンネリング/**脆弱性スキャン**）・振る舞い型（横展開8手口＝PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer、C2ビーコニング、データ持ち出し、TLSの外形の異常＝SNIなし・既知の悪性JA3）・脅威インテリジェンス照合をホスト別リスクスコアに集約
 - **📧 メールのフィッシング/ランサムウェア配布検知**：添付ファイル（EICAR/実行ファイル/マクロ/ランサムノート典型ファイル名/暗号化済みファイル名パターン）、ヘッダー（件名の緊急性訴求・From/Reply-To不一致・表示名なりすまし）、本文中のリンク先（ブランドなりすまし・URL短縮・punycode・IP直リンク）を検査
 - **🌐 通信の可視化**：GeoIP（監視対象国）・ASN/クラウド判定・非標準ポートでのTLS通信（プロキシ経由/ポート偽装）検知・JA3/JA3S・[JA4/JA4S](https://github.com/FoxIO-LLC/ja4)（JA3後継のTLSフィンガープリンティング）算出・QUIC/HTTP3のSNI抽出（RFC 9001準拠のInitial鍵導出）・WireGuard/OpenVPN検知
 - **🧬 YARAルールスキャン**：メール添付・pcapから抽出したファイルをYARAルールと照合（コミュニティ公開ルールの取り込みにも対応）

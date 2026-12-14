@@ -2,21 +2,31 @@
 Snort / Suricata ルール取り込みツール（ET Open / Snort Community 対応）。
 
 無料の IDS/IPS ルールセット（Emerging Threats Open、Snort Community Rules 等）を
-本ツールの ips_signatures.json 形式に変換して取り込む。フル互換ではなく、
-content / pcre / msg / classtype / sid / reference を抽出する実用サブセット。
+本ツールの ips_signatures.json 形式に変換して取り込む。
+
+ルール本文もそのまま保存し、pcap_analyzer は snort_rule_engine でルールの条件
+（ポート・向き・flow・offset/depth/distance/within・否定・pcre・HTTP/DNS/TLS の
+バッファなど）を読んで照合する。読めない条件（byte_test など）があるルールは
+その条件を無視して照合し、検知結果に「一部の条件を無視」と付く。
+ルールの読み取りに失敗したときだけ、従来どおり content を連結した正規表現で照合する。
 
 使い方:
   python ips_rule_import.py <file.rules>        # ファイルから取り込み
   python ips_rule_import.py <URL>               # URLから取得して取り込み
   → ips_signatures_imported.json に保存（pcap_analyzer が起動時に自動マージ）
 
-注意: 取り込んだシグネチャはヒューリスティック変換のため誤検知もあり得ます。
-各ルールの content/pcre を単純化して正規表現化しています。
+注意: 1 パケットごとの照合で、TCP の再組み立てやフロー状態（flowbits:isset など）は
+持たないため、本物の Snort / Suricata より誤検知・見逃しはあり得ます。
 """
 import json
 import re
 import sys
 from pathlib import Path
+
+try:
+    import snort_rule_engine as _engine
+except Exception:  # 単体で配布された場合でも従来の変換だけは動かす
+    _engine = None
 
 _OUT_PATH = Path(__file__).parent / "ips_signatures_imported.json"
 
@@ -87,6 +97,16 @@ def parse_rule(line: str) -> dict | None:
         return None
     msg = msg_m.group(1)
 
+    # ルールとして読めるか（読めれば pcap_analyzer はルールの条件で照合する）
+    compiled, engine_error = None, ""
+    if _engine is not None:
+        try:
+            compiled = _engine.compile_rule(line)
+        except Exception as e:
+            engine_error = str(e)
+    if compiled is not None and compiled.get("noalert"):
+        return None  # flowbits:noalert のルールは警告を出さない（状態を作るだけ）
+
     ignorecase = "nocase" in line.lower()
     pattern = None
     # content（複数あれば .* で連結。順序は出現順）
@@ -97,12 +117,12 @@ def parse_rule(line: str) -> dict | None:
         pattern = ".{0,300}?".join(contents) if len(contents) > 1 else contents[0]
     elif pcre_m:
         pat, pcre_ic = _pcre_to_pattern(pcre_m.group(1))
-        if not pat:
-            return None
         pattern = pat
         ignorecase = ignorecase or pcre_ic
-    else:
-        return None  # content も pcre も無いルールは対象外
+    if not pattern:
+        if compiled is None:
+            return None  # content も pcre も無いルールは対象外
+        pattern = "(?!)"  # 正規表現での照合はしない（ルールのまま照合する）
 
     if ignorecase and not pattern.startswith("(?i)"):
         pattern = "(?i)" + pattern
@@ -119,9 +139,11 @@ def parse_rule(line: str) -> dict | None:
     try:
         re.compile(pattern.encode("utf-8"))
     except Exception:
-        return None
+        if compiled is None:
+            return None
+        pattern = "(?!)"
 
-    return {
+    sig = {
         "id": f"IMPORT-SID-{sid}",
         "category": msg[:80],
         "severity": sev,
@@ -133,6 +155,41 @@ def parse_rule(line: str) -> dict | None:
         "reference": ref,
         "source": "imported",
     }
+    if compiled is not None:
+        sig["rule"] = line
+        sig["unsupported"] = compiled.get("unsupported", [])
+    else:
+        sig["rule_error"] = engine_error[:120]
+    return sig
+
+
+def _logical_lines(text: str):
+    """行末の \\ で続くルールを 1 行につなぐ。"""
+    buf = ""
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line.endswith("\\"):
+            buf += line[:-1] + " "
+            continue
+        yield buf + line
+        buf = ""
+    if buf:
+        yield buf
+
+
+def summarize(sigs: list) -> dict:
+    """取り込み結果の内訳（ルールのまま照合できる件数・一部の条件を無視する件数など）。"""
+    full = sum(1 for s in sigs if s.get("rule") and not s.get("unsupported"))
+    partial = sum(1 for s in sigs if s.get("rule") and s.get("unsupported"))
+    regex_only = sum(1 for s in sigs if not s.get("rule"))
+    ignored: dict = {}
+    for s in sigs:
+        for u in s.get("unsupported", []):
+            k = u.split(":", 1)[0]
+            ignored[k] = ignored.get(k, 0) + 1
+    top = sorted(ignored.items(), key=lambda x: -x[1])[:8]
+    return {"total": len(sigs), "full": full, "partial": partial,
+            "regex_only": regex_only, "ignored_conditions": dict(top)}
 
 
 _CVE_RE = re.compile(r"CVE[-\s]?(\d{4})[-\s]?(\d{4,7})", re.IGNORECASE)
@@ -146,7 +203,7 @@ def _extract_cve(text: str) -> str:
 def import_rules_text(text: str) -> list:
     """ルール本文（複数行）を取り込み、シグネチャ辞書のリストを返す。"""
     sigs, seen = [], set()
-    for line in text.splitlines():
+    for line in _logical_lines(text):
         s = parse_rule(line)
         if s and s["id"] not in seen:
             seen.add(s["id"])
@@ -183,6 +240,11 @@ if __name__ == "__main__":
         sigs = import_rules_text(Path(src).read_text(encoding="utf-8", errors="ignore"))
     save_imported(sigs)
     print(f"{len(sigs)} 件のシグネチャを取り込み、{_OUT_PATH.name} に保存しました。")
+    _sm = summarize(sigs)
+    print(f"  ルールのまま照合: {_sm['full']} 件 / 一部の条件を無視して照合: {_sm['partial']} 件"
+          f" / 正規表現だけで照合: {_sm['regex_only']} 件")
+    if _sm["ignored_conditions"]:
+        print("  無視した条件（多い順）: " + ", ".join(f"{k}×{v}" for k, v in _sm["ignored_conditions"].items()))
     try:
         import pcap_analyzer
         print("合計シグネチャ:", pcap_analyzer.reload_ips_signatures())

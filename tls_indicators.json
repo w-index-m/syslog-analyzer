@@ -1,0 +1,33 @@
+{
+  "_comment": "暗号化通信の外側（TLS の SNI・DNS の問い合わせ名・JA3）で見る指標。pcap_analyzer が起動時に読み込む。domain_groups は接続先の名前の末尾一致（サブドメインも一致）。中身は公開されているサービス名をもとに自分で書いたもので、外部の脅威リストの写しではない。どれも正規の利用もあるため『要確認』の手掛かりとして扱う。ja3 は既知の悪性クライアントの JA3。ここには入れておらず、threat_intel.fetch_feeds() で取得した一覧（threat_intel/downloaded_sslbl_ja3.txt）と合わせて使う。",
+  "version": "2026.12.14.1",
+  "domain_groups": [
+    {
+      "id": "oast",
+      "severity": "high",
+      "reason": "脆弱性を突いた後の外部への確認通信（OAST）に使われるサービス。Log4Shell 等の攻撃が成功したかを攻撃者が確かめる通信の可能性（許可された診断でも使われる）",
+      "suffixes": ["interact.sh", "oast.pro", "oast.live", "oast.site", "oast.online", "oast.fun", "oast.me",
+                   "burpcollaborator.net", "oastify.com", "dnslog.cn", "ceye.io"]
+    },
+    {
+      "id": "tunnel",
+      "severity": "medium",
+      "reason": "内部のサーバーを外へ公開するトンネルサービス。C2 やフィッシングサイトの中継に悪用されることがある（開発で正規に使うこともある）",
+      "suffixes": ["ngrok.io", "ngrok.app", "ngrok-free.app", "trycloudflare.com", "serveo.net",
+                   "localhost.run", "lhr.life", "loca.lt", "bore.pub", "pinggy.io", "pinggy.link"]
+    },
+    {
+      "id": "webhook",
+      "severity": "medium",
+      "reason": "受け取ったデータをそのまま見られる Webhook 受け口。情報の持ち出し先に悪用されることがある",
+      "suffixes": ["webhook.site", "pipedream.net", "beeceptor.com"]
+    },
+    {
+      "id": "bot-api",
+      "severity": "medium",
+      "reason": "チャットボットの API。情報窃取型マルウェアが盗んだデータの送り先に使うことがある（業務で使っていなければ要確認）",
+      "suffixes": ["api.telegram.org"]
+    }
+  ],
+  "ja3": []
+}

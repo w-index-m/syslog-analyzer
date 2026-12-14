@@ -135,24 +135,25 @@ flowchart TB
 ```mermaid
 flowchart LR
   subgraph SIG["シグネチャ型"]
-    s1["既知攻撃パターン照合<br/>SQLi / XSS / Log4Shell / ワーム<br/>F5・FortiOS・PAN-OS 等の機器の脆弱性<br/>組み込み 46 件（ips_signatures.json）<br/>＋ Snort/Suricata/ET Open を取り込み可"]
+    s1["既知攻撃パターン照合<br/>SQLi / XSS / Log4Shell / ワーム<br/>F5・FortiOS・PAN-OS 等の機器の脆弱性<br/>組み込み 46 件（ips_signatures.json）<br/>＋ Snort/Suricata/ET Open を取り込み可<br/>（ポート・向き・content の位置・pcre をルールどおりに照合）"]
     s2["YARA ルール<br/>メール添付・抽出ファイル"]
   end
   subgraph ANO["アノマリ型"]
-    n1["ポートスキャン / SYN フラッド"]
-    n2["DNS トンネリング"]
+    n1["ポートスキャン / SYN フラッド<br/>FIN・NULL・Xmas / UDP スキャン<br/>ping・ARP スイープ"]
+    n2["DNS トンネリング<br/>（件数が少なくても、ランダムな名前なら検知）"]
     n3["ICMP での持ち出し"]
     n4["脆弱性スキャン<br/>（多数のパスへ機械的アクセス）"]
   end
   subgraph BEH["振る舞い型"]
     h1["横展開 8 手口<br/>PsExec / WinRM / RDP / VNC / DCOM<br/>SSH / Pass-the-Hash / Lateral Tool Transfer"]
-    h2["C2 ビーコニング"]
+    h2["C2 ビーコニング<br/>（間隔の揺らぎ・抜けがあっても検知、UDP も）"]
     h3["ワーム的拡散"]
     h4["大容量の持ち出し"]
-    h5["怪しい外部アクセス<br/>（コード共有サイト・DGA らしいドメイン）"]
+    h5["怪しい外部アクセス<br/>（コード共有サイト・DGA らしいドメイン<br/>OAST・トンネル・Webhook サービス）"]
+    h6["TLS の外形の異常<br/>SNI なし・SNI が IP・既知の悪性 JA3"]
   end
   subgraph CTX["照合・判定"]
-    t1["脅威インテリジェンス<br/>abuse.ch / CINS"]
+    t1["脅威インテリジェンス<br/>abuse.ch / CINS<br/>SSLBL の JA3 一覧"]
     t2["GeoIP（監視対象国）<br/>ASN・クラウド判定"]
   end
   SIG --> RISK
@@ -179,7 +180,9 @@ TLS は**復号しません**。SNI・宛先・量・タイミングなどの外
 | 見るもの | 内容 |
 |---|---|
 | TLS | SNI 付きセッション一覧、ポート 443 以外（3128/8080 など）での TLS も検出 |
-| TLS フィンガープリント | JA3 / JA3S / JA4 / JA4S、同じ JA3 で多数の宛先へ接続（スクリプト化クライアントの可能性） |
+| TLS フィンガープリント | JA3 / JA3S / JA4 / JA4S、同じ JA3 で多数の宛先へ接続（スクリプト化クライアントの可能性）、既知の悪性 JA3 との照合（SSLBL の一覧を取り込んだとき、または `tls_indicators.json` に書いたとき） |
+| TLS の外形の異常 | 外部宛てなのに SNI が無い接続、SNI が IP アドレスの接続。分割された大きな ClientHello は誤検知しないよう判定しない |
+| 接続先の名前 | OAST（interact.sh・Burp Collaborator など）・トンネル（ngrok・Cloudflare Tunnel など）・Webhook・Telegram Bot API への接続（`tls_indicators.json`。自分で増やせる） |
 | QUIC / HTTP3 | Initial パケットを RFC 9001 の手順で鍵導出して SNI を取り出す |
 | VPN / トンネル | WireGuard / OpenVPN（未承認 VPN の把握）、IPsec の ESP フロー |
 | 生成 AI サービス宛 | AI サービスのホスト名を識別。Whisper Leak 型（応答チャンクの大きさから内容が推測されうる）の露出を検知 |
@@ -302,7 +305,8 @@ flowchart LR
 
 - **TLS/SSL は復号しません。** HTTPS の URL や本文は見られず、SNI・宛先・量・タイミングからの検知です。
 - 検知は**ヒューリスティック**です。誤検知・見逃しがあるので、内容は目で確認してください。
-- 組み込みの IPS シグネチャは `ips_signatures.json` の **46 件**です。Snort / Suricata / ET Open ルールを `ips_rule_import.py` で取り込むと増やせます（手順は [IPS シグネチャの中身と増やし方](ips-signatures.ja.md)）。
+- 組み込みの IPS シグネチャは `ips_signatures.json` の **46 件**です。Snort / Suricata / ET Open ルールを `ips_rule_import.py` で取り込むと増やせます（手順は [IPS シグネチャの中身と増やし方](ips-signatures.ja.md)）。取り込んだルールは条件どおりに照合しますが、1 パケットずつで、TCP の組み立て直しと `flowbits` などの状態は扱いません。
+- 既知の悪性 JA3 の一覧は**リポジトリに入っていません**。脅威インテリジェンスの取得（`threat_intel.py`）で SSLBL の JA3 一覧を取り込んだときに使われます。同じ JA3 の正規ツールもあるので、接続先と合わせて確認してください。
 - 産業用プロトコルの警告は **Modbus TCP のみ**です（DNP3 はポート定義だけで、検知はありません）。
 - syslog の受信は **UDP のみ**です。ポート 514 は管理者権限が必要なので、試すときは 5140 がおすすめです。
 - syslog の受信キューは **最大 1000 件**で、満杯の間は破棄して件数だけ数えます。

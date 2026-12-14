@@ -124,6 +124,47 @@ RIP_PORT     = 520
 # worm_target_ports.py でNetFlow解析と共用）
 _WORM_TARGET_PORTS = _worm_ports.WORM_TARGET_PORTS
 
+# UDP スキャン判定で「サーバー側の送信元ポート」とみなして数えないポート
+# （サービスからの応答や通知が多数のポートへ届いても、スキャンとは数えない）
+_UDP_SERVICE_PORTS = {53, 67, 68, 69, 123, 137, 138, 161, 162, 443, 500, 514, 1900, 3478,
+                      4500, 5060, 5353, 5355}
+# 正規の用途でも一定間隔で送るため、UDP のビーコン判定から外すポート
+# （DNS・NTP・SNMP ポーリング/トラップ・syslog・mDNS/SSDP・DHCP・IKE/NAT-T keepalive・
+#   SIP keepalive・WireGuard/OpenVPN の keepalive・QUIC(443) の PING・STUN）
+_UDP_PERIODIC_PORTS = {53, 67, 68, 123, 137, 138, 161, 162, 443, 500, 514, 1194, 1900, 3478,
+                       4500, 5060, 5061, 5353, 5355, 51820}
+
+# DNS トンネリング判定から外す、長くランダムな名前を正規に使う問い合わせ先
+# （迷惑メールのブラックリスト照会・ウイルス対策のクラウド照会）
+_DNS_LOOKUP_SERVICE_SUFFIXES = (
+    "spamhaus.org", "spamcop.net", "sorbs.net", "surbl.org", "uribl.com",
+    "barracudacentral.org", "sophosxl.net",
+)
+
+# 暗号化通信の外側（SNI・DNS の名前・JA3）で見る指標（tls_indicators.json）
+def _load_tls_indicators() -> dict:
+    """tls_indicators.json の domain_groups を [(正規表現, 種類, 重大度, 説明)] にする。"""
+    import json as _json_tls
+    from pathlib import Path as _Path_tls
+    out = {"domains": [], "ja3": {}}
+    try:
+        doc = _json_tls.loads((_Path_tls(__file__).parent / "tls_indicators.json").read_text(encoding="utf-8"))
+    except Exception:
+        return out
+    for g in doc.get("domain_groups", []):
+        sufs = [x.lower().lstrip(".") for x in g.get("suffixes", []) if x]
+        if not sufs:
+            continue
+        rx = re.compile(r"(?i)(?:^|\.)(?:" + "|".join(re.escape(x) for x in sufs) + r")$")
+        out["domains"].append((rx, g.get("id", ""), g.get("severity", "medium"), g.get("reason", "")))
+    for j in doc.get("ja3", []):
+        if j.get("ja3"):
+            out["ja3"][j["ja3"].lower()] = j.get("name", "")
+    return out
+
+
+_TLS_INDICATORS = _load_tls_indicators()
+
 # マルウェアがコード保管/持ち出しに悪用しがちな公開サービス（配下端末が
 # サーバ的にこれらへアクセスしていたら要確認 = GitPaste-12型/C2の兆候）。
 _SUSPICIOUS_HOST_RE = __import__("re").compile(
@@ -580,6 +621,12 @@ _IPS_SIGNATURES_PATH = _Path_ips(__file__).parent / "ips_signatures.json"
 _IPS_IMPORTED_PATH = _Path_ips(__file__).parent / "ips_signatures_imported.json"
 
 
+try:
+    import snort_rule_engine as _snort_engine
+except Exception:
+    _snort_engine = None
+
+
 def _load_signatures_from(path) -> list:
     sigs = []
     try:
@@ -598,6 +645,14 @@ def _load_signatures_from(path) -> list:
             })
         except Exception as e:
             print(f"[ips] 不正なシグネチャ {s.get('id')}: {e}")
+            continue
+        # 取り込んだ Snort/Suricata ルールは、ルールの条件（ポート・向き・offset/depth・
+        # distance/within・否定・pcre・HTTP バッファ等）で照合する（snort_rule_engine）
+        if s.get("rule") and _snort_engine is not None:
+            try:
+                sigs[-1]["snort"] = _snort_engine.compile_rule(s["rule"])
+            except Exception:
+                pass  # 読めなければ従来の正規表現で照合
     return sigs
 
 
@@ -625,8 +680,13 @@ def reload_ips_signatures() -> int:
     return len(_IPS_SIGNATURES)
 
 
-def scan_ips_signatures(payload: bytes) -> list:
-    """ペイロードを簡易IPSシグネチャと照合し、一致した攻撃パターンを返す。"""
+def scan_ips_signatures(payload: bytes, ctx: dict | None = None) -> list:
+    """
+    ペイロードを簡易IPSシグネチャと照合し、一致した攻撃パターンを返す。
+
+    ctx（任意）: {"proto": "TCP"/"UDP", "src", "dst", "sp", "dp", "to_server"}。
+    取り込んだ Snort/Suricata ルールは ctx を使ってポート・向きも判定する。
+    """
     hits = []
     if not payload:
         return hits
@@ -640,7 +700,27 @@ def scan_ips_signatures(payload: bytes) -> list:
     except Exception:
         decoded = chunk
     text_targets = [chunk] if decoded == chunk else [chunk, decoded]
+    _rule_payload = payload[:65535]
+    _rule_bufs = None
     for sig in _IPS_SIGNATURES:
+        if sig.get("snort") is not None:
+            try:
+                if _rule_bufs is None:
+                    _rule_bufs = _snort_engine.packet_buffers(_rule_payload, ctx)
+                _r = _snort_engine.match_rule(sig["snort"], _rule_payload, ctx, bufs=_rule_bufs)
+            except Exception:
+                _r = None
+            if _r:
+                _unsup = sig["snort"].get("unsupported", [])
+                hits.append({
+                    "sig_id": sig["id"], "category": sig["cat"], "severity": sig["sev"],
+                    "matched": _r["matched"], "cve": sig.get("cve", ""),
+                    "description": sig.get("desc", ""),
+                    "recommended_action": sig.get("action", ""), "reference": sig.get("ref", ""),
+                    "engine": "rule", "buffer": _r["buffer"],
+                    "partial": bool(_unsup), "ignored_conditions": _unsup[:6],
+                })
+            continue
         if sig.get("bin"):
             targets = [chunk]
         elif is_text:
@@ -1987,6 +2067,7 @@ def analyze_pcap(data: bytes) -> dict:
         http_errors         HTTP 4xx/5xx エラー一覧
         http_summary        HTTP ステータスコード集計
         tls_sessions        TLS 接続先 (SNI) 一覧
+        tls_anomalies       暗号化通信の外側の不審点（SNI なしの外部接続・IP の SNI・既知の悪性 JA3）
         tls_alerts          TLS Fatal Alert 一覧
         tls_summary         TLS 集計
         dhcp_issues         DHCP エラー (NAK / DECLINE / 無応答)
@@ -2038,6 +2119,7 @@ def analyze_pcap(data: bytes) -> dict:
         "tls_summary": {"sessions": 0, "unique_sites": 0, "fatal_alerts": 0,
                         "deprecated_tls": 0},
         "tls_handshakes": [], "tls_handshake_summary": {}, "ja3_reuse": [],
+        "tls_anomalies": [],
         "ipsec": {"ike_sas": [], "esp_flows": [], "summary": {}, "known_issues": []},
         "vpn_tunnel_detections": [],
         "dhcp_issues": [],
@@ -2077,6 +2159,14 @@ def analyze_pcap(data: bytes) -> dict:
     # 振る舞い検知用
     horiz_scan: dict[tuple, set]     = defaultdict(set)   # (src, dport) -> {dst,...} 横展開/ラテラルムーブメント
     conn_times: dict[tuple, list]    = defaultdict(list)  # (src, dst, dport) -> [ts,...] ビーコニング
+    udp_last_ts: dict[tuple, float]  = {}                 # (src, dst, dport) -> 直前のUDP送信時刻（ビーコン用）
+    udp_beacon_keys: set             = set()              # conn_times のうち UDP 由来のキー
+    stealth_probes: dict[tuple, set] = defaultdict(set)   # (src, 種類) -> {(dst, dport)} FIN/NULL/Xmas スキャン
+    udp_flows_seen: set              = set()              # (src, dst, sport, dport) UDP の向き判定用
+    udp_probe_ports: dict[tuple, set] = defaultdict(set)  # (src, dst) -> {dport} UDP スキャン
+    icmp_unreach_ports: dict[tuple, set] = defaultdict(set)  # (元src, 元dst) -> {元dport} ポート到達不能
+    ping_targets: dict[str, set]     = defaultdict(set)   # src -> {dst} ping スイープ
+    arp_targets: dict[str, set]      = defaultdict(set)   # 送信元IP -> {問い合わせ先IP} ARP スイープ
     accessed_domains: dict[str, dict] = {}               # domain -> {clients:set, count, via:set} アクセス先ドメイン
     outbound_bytes: dict[tuple, int] = defaultdict(int)  # (src, dst) -> 送信バイト数 大容量エクスフィル用
     modbus_ops: dict[tuple, dict] = {}                   # (src,dst) -> {read, write, write_fc:set}
@@ -2169,8 +2259,23 @@ def analyze_pcap(data: bytes) -> dict:
     # シグネチャ型IPS: (src,dst,dport,sig_id) -> {count, sample, ...} で重複集約
     ips_hits: dict = {}
 
+    def _guess_to_server(proto_name, src, dst, sp, dp):
+        # TCP は SYN を送った側をクライアントとみなす。分からなければポート番号で推定
+        if proto_name == "TCP":
+            if (src, dst, sp, dp) in syn_sent:
+                return True
+            if (dst, src, dp, sp) in syn_sent:
+                return False
+        if dp < 1024 <= sp:
+            return True
+        if sp < 1024 <= dp:
+            return False
+        return None
+
     def _record_ips(proto_name, src, dst, sp, dp, payload, ts):
-        for sig in scan_ips_signatures(payload):
+        _ctx = {"proto": proto_name, "src": src, "dst": dst, "sp": sp, "dp": dp,
+                "to_server": _guess_to_server(proto_name, src, dst, sp, dp)}
+        for sig in scan_ips_signatures(payload, _ctx):
             key = (src, dst, dp, sig["sig_id"])
             entry = ips_hits.get(key)
             if entry is None:
@@ -2182,6 +2287,9 @@ def analyze_pcap(data: bytes) -> dict:
                     "cve": sig.get("cve", ""), "description": sig.get("description", ""),
                     "recommended_action": sig.get("recommended_action", ""),
                     "reference": sig.get("reference", ""),
+                    "engine": sig.get("engine", "pattern"),
+                    "partial": sig.get("partial", False),
+                    "ignored_conditions": sig.get("ignored_conditions", []),
                     "count": 1, "first_seen": _ts_str(ts),
                 }
             else:
@@ -2303,7 +2411,18 @@ def analyze_pcap(data: bytes) -> dict:
                             "gateway": gw, "orig_src": orig_src, "orig_dst": orig_dst,
                             "orig_proto": orig_proto, "code": icmp.code, "code_desc": code_desc,
                         })
-                    elif t in (0, 8):  # Echo Reply / Request → エクスフィル検査用にペイロード収集
+                    elif t == 3 and icmp.code == 3:  # Port Unreachable → UDP スキャンの手掛かり
+                        try:
+                            _inner = dpkt.ip.IP(bytes(icmp.data)[4:])
+                            if _inner.p == 17 and len(bytes(_inner.data)) >= 4:
+                                _iu = bytes(_inner.data)
+                                icmp_unreach_ports[(_ip_str(_inner.src), _ip_str(_inner.dst))].add(
+                                    int.from_bytes(_iu[2:4], "big"))
+                        except Exception:
+                            pass
+                    if t == 8:
+                        ping_targets[src].add(dst)
+                    if t in (0, 8):  # Echo Reply / Request → エクスフィル検査用にペイロード収集
                         try:
                             _icmp_pl = bytes(icmp.data.data) if hasattr(icmp.data, "data") else bytes(icmp.data)
                         except Exception:
@@ -2326,6 +2445,15 @@ def analyze_pcap(data: bytes) -> dict:
 
                     if is_rst:
                         tcp_rst_count[(src, dst, sport, dport)] += 1
+                    # FIN / NULL / Xmas スキャン（nmap -sF/-sN/-sX）: 接続を始めずに閉じたポートの
+                    # RST 応答を見る手口。ACK なしの FIN 単独やフラグなしは正規の通信では出ない
+                    if not is_ack and not is_syn and not is_rst:
+                        _fl = flags & 0x3F
+                        _kind = ("NULL" if _fl == 0 else
+                                 "Xmas" if _fl & 0x29 == 0x29 else
+                                 "FIN" if _fl & dpkt.tcp.TH_FIN else None)
+                        if _kind:
+                            stealth_probes[(src, _kind)].add((dst, dport))
                     if is_syn and not is_ack:
                         key = (src, dst, sport, dport)
                         if key not in syn_sent: syn_sent[key] = ts
@@ -2632,6 +2760,13 @@ def analyze_pcap(data: bytes) -> dict:
                             _to_server = dport in TLS_PORTS   # クライアント→サーバ方向か
                             for _ct, _ht, _rv, _rec in _iter_tls_records(payload_b):
                                 if _ct == 22 and _ht == 1:
+                                    if not _hs["client_hello"]:
+                                        # ClientHello が 1 パケットに収まっているか（大きな ClientHello は
+                                        # 分割され、SNI が後ろのパケットに載ることがある）
+                                        _hs["ch_complete"] = len(_rec) >= 5 + int.from_bytes(_rec[3:5], "big")
+                                        _hs["ch_src"], _hs["ch_dst"], _hs["ch_dport"] = src, dst, dport
+                                        _chp = _parse_tls_client_hello(_rec)
+                                        _hs["ch_sni"] = (_chp or {}).get("sni") or ""
                                     _hs["client_hello"] = True
                                     if _hs["ja3"] is None:
                                         _j3 = _compute_ja3(_rec)
@@ -2716,6 +2851,22 @@ def analyze_pcap(data: bytes) -> dict:
                 # ── UDP ─────────────────────────────────
                 elif isinstance(ip.data, dpkt.udp.UDP):
                     udp = ip.data
+
+                    # ── 振る舞い検知用: UDP スキャンと UDP のビーコン ──
+                    # 応答（逆向きの通信を先に見ているもの）は数えない。DNS 応答が
+                    # クライアントの多数の送信元ポートへ返る分を、スキャンと誤らないため
+                    _uk = (src, dst, udp.sport, udp.dport)
+                    if (dst, src, udp.dport, udp.sport) not in udp_flows_seen:
+                        udp_flows_seen.add(_uk)
+                        if udp.sport not in _UDP_SERVICE_PORTS and not (33434 <= udp.dport <= 33534):
+                            udp_probe_ports[(src, dst)].add(udp.dport)
+                        if udp.dport not in _UDP_PERIODIC_PORTS and udp.sport not in _UDP_PERIODIC_PORTS:
+                            _bk = (src, dst, udp.dport)
+                            _prev = udp_last_ts.get(_bk)
+                            if _prev is None or ts - _prev > 1.0:   # 1秒以上あいたら新しい「送信のかたまり」
+                                conn_times[_bk].append(ts)
+                                udp_beacon_keys.add(_bk)
+                            udp_last_ts[_bk] = ts
 
                     # ── IPsec IKE(鍵交換): UDP 500 / 4500(NAT-T) ──
                     if udp.dport in (500, 4500) or udp.sport in (500, 4500):
@@ -2850,8 +3001,14 @@ def analyze_pcap(data: bytes) -> dict:
                                     _sub = ".".join(_labels[:-2]) if len(_labels) > 2 else ""
                                     _d = dns_by_domain.setdefault(_base, {
                                         "queries": 0, "sub_len_total": 0, "qtypes": set(),
-                                        "sample_subs": [], "clients": set(), "max_sub_len": 0})
+                                        "sample_subs": [], "clients": set(), "max_sub_len": 0,
+                                        "ent_total": 0.0, "sub_n": 0, "uniq": set()})
                                     _d["queries"] += 1
+                                    if _sub:
+                                        _d["ent_total"] += _shannon_entropy(_sub.replace(".", ""))
+                                        _d["sub_n"] += 1
+                                        if len(_d["uniq"]) < 5000:
+                                            _d["uniq"].add(_sub)
                                     _d["sub_len_total"] += len(_sub)
                                     _d["max_sub_len"] = max(_d["max_sub_len"], len(_sub))
                                     _d["qtypes"].add(q_type)
@@ -2972,6 +3129,8 @@ def analyze_pcap(data: bytes) -> dict:
                 try:
                     sender_ip  = _ip_str(arp.spa)
                     sender_mac = ":".join(f"{b:02x}" for b in arp.sha)
+                    if arp.op == 1 and sender_ip != _ip_str(arp.tpa):  # Gratuitous ARP は除く
+                        arp_targets[sender_ip].add(_ip_str(arp.tpa))
                     if sender_ip in arp_table and arp_table[sender_ip] != sender_mac:
                         result["arp_anomalies"].append({
                             "timestamp": _ts_str(ts), "ip": sender_ip,
@@ -3060,6 +3219,55 @@ def analyze_pcap(data: bytes) -> dict:
                 "dst": dst, "dst_port": dp,
                 "detail": f"{dst}:{dp} へ {len(srcs)} 個の異なる送信元IPからSYNが集中し応答なし "
                           "— DDoS(分散SYNフラッド)の可能性",
+            })
+
+    # ── ステルススキャン（FIN / NULL / Xmas） ──
+    _kind_name = {"FIN": "FIN スキャン", "NULL": "NULL スキャン", "Xmas": "Xmas スキャン"}
+    for (src, _kind), _targets in stealth_probes.items():
+        _ports = {dp for _, dp in _targets}
+        if len(_ports) >= 5:
+            result["scan_patterns"].append({
+                "type": "stealth_scan", "scan_kind": _kind,
+                "severity": "high", "src": src, "port_count": len(_ports),
+                "detail": f"{src} から {len(_ports)} 個のポートへ {_kind_name[_kind]}"
+                          "（接続を始めずに送る不正なフラグのパケット）— ファイアウォールを"
+                          "すり抜けるための偵察の可能性",
+            })
+
+    # ── UDP ポートスキャン ──
+    # 1 台の宛先へ多数の UDP ポートを送る、または多数のポートから「到達不能」が返る
+    _udp_pairs = set(udp_probe_ports) | set(icmp_unreach_ports)
+    for (src, dst) in _udp_pairs:
+        _sent = len(udp_probe_ports.get((src, dst), ()))
+        _unreach = len(icmp_unreach_ports.get((src, dst), ()))
+        if _sent >= 20 or _unreach >= 10:
+            result["scan_patterns"].append({
+                "type": "udp_scan",
+                "severity": "high" if max(_sent, _unreach) >= 100 else "medium",
+                "src": src, "dst": dst, "port_count": _sent, "unreachable_ports": _unreach,
+                "detail": f"{src} → {dst} へ {_sent} 個の UDP ポートに送信"
+                          f"（ポート到達不能の応答 {_unreach} 個）— UDP ポートスキャンの可能性"
+                          "（traceroute の 33434–33534 番は除外済み）",
+            })
+
+    # ── ホスト探索（ping スイープ / ARP スイープ） ──
+    for src, _dsts in ping_targets.items():
+        if len(_dsts) >= 10:
+            result["scan_patterns"].append({
+                "type": "ping_sweep",
+                "severity": "medium" if len(_dsts) >= 50 else "low",
+                "src": src, "host_count": len(_dsts),
+                "detail": f"{src} が {len(_dsts)} 台へ ping（ICMP Echo）— 生きているホストを探す"
+                          "偵察の可能性（監視サーバーなら正常）",
+            })
+    for src, _dsts in arp_targets.items():
+        if len(_dsts) >= 30:
+            result["scan_patterns"].append({
+                "type": "arp_sweep",
+                "severity": "medium" if len(_dsts) >= 100 else "low",
+                "src": src, "host_count": len(_dsts),
+                "detail": f"{src} が {len(_dsts)} 個の IP アドレスを ARP で問い合わせ — 同じセグメント内の"
+                          "ホスト探索の可能性（ルーターや監視サーバーなら正常なこともある）",
             })
 
     # ── 脆弱性スキャン検知(HTTP層) ──
@@ -3417,12 +3625,19 @@ def analyze_pcap(data: bytes) -> dict:
     # ── DNSトンネリング/エクスフィルの兆候検出 ──
     # 同一ベースドメインへの大量クエリ＋長い/高エントロピーなサブドメイン、
     # あるいはTXT/NULL型の多用は、DNSトンネリングの典型的な兆候。
+    # 件数が少なくても、毎回ちがう・ランダムな（エントロピーの高い）長い名前なら疑う
     for _base, _d in dns_by_domain.items():
-        if _d["queries"] < 20:
+        if _d["queries"] < 10 or _base.lower().endswith(_DNS_LOOKUP_SERVICE_SUFFIXES):
             continue
         avg_sub = _d["sub_len_total"] / _d["queries"]
-        _suspicious = avg_sub >= 20 or _d["max_sub_len"] >= 40 or \
-            bool(_d["qtypes"] & {"TXT", "NULL", "CNAME"}) and avg_sub >= 10
+        avg_ent = _d["ent_total"] / _d["sub_n"] if _d["sub_n"] else 0.0
+        uniq_ratio = len(_d["uniq"]) / _d["queries"]
+        _random_names = avg_sub >= 16 and avg_ent >= 3.5 and uniq_ratio >= 0.8
+        if _d["queries"] >= 20:
+            _suspicious = avg_sub >= 20 or _d["max_sub_len"] >= 40 or \
+                bool(_d["qtypes"] & {"TXT", "NULL", "CNAME"}) and avg_sub >= 10 or _random_names
+        else:
+            _suspicious = _random_names
         if _suspicious:
             result["dns_tunneling"].append({
                 "domain": _base,
@@ -3431,6 +3646,7 @@ def analyze_pcap(data: bytes) -> dict:
                 "max_subdomain_len": _d["max_sub_len"],
                 "qtypes": ",".join(sorted(_d["qtypes"])),
                 "client_count": len(_d["clients"]),
+                "avg_entropy": round(avg_ent, 2), "unique_ratio": round(uniq_ratio, 2),
                 "sample_subdomains": _d["sample_subs"],
                 "detail": f"ドメイン {_base} へ {_d['queries']}件のクエリ、"
                           f"平均サブドメイン長 {avg_sub:.0f}文字（最大{_d['max_sub_len']}）"
@@ -3625,6 +3841,15 @@ def analyze_pcap(data: bytes) -> dict:
     # ── 振る舞い検知②: ビーコニング（C2への定期コールバック） ──
     # 同一(src,dst,port)への接続が、ほぼ一定間隔で繰り返される = C2ビーコンの典型。
     # AI生成でシグネチャの無いマルウェアも「振る舞い」で捕捉できる。
+    # 間隔をわざと揺らす（jitter）C2 もあるので、平均からのばらつき(変動係数)に加えて
+    # 「中央値の ±30% に収まる間隔の割合」でも判定する。UDP は 1 秒以上あいた
+    # 送信のかたまりを 1 回と数える（DNS・NTP など定期通信が正規のポートは除外済み）。
+    # TLS なら SNI と JA3 も付ける（暗号化されていても「どのクライアントがどこへ」が分かる）
+    _tls_by_flow: dict = {}
+    for _h in tls_hs.values():
+        if _h.get("client_hello") and _h.get("ch_src"):
+            _tls_by_flow.setdefault((_h["ch_src"], _h["ch_dst"], _h["ch_dport"]),
+                                    (_h.get("ch_sni") or _h.get("sni") or "", _h.get("ja3") or ""))
     for (src, dst, dport), times in conn_times.items():
         if len(times) < 6:
             continue
@@ -3638,13 +3863,24 @@ def analyze_pcap(data: bytes) -> dict:
             continue
         var = sum((iv - mean_iv) ** 2 for iv in intervals) / len(intervals)
         cv = (var ** 0.5) / mean_iv  # 変動係数。小さいほど「一定間隔」
-        if cv <= 0.25:  # 間隔が非常に規則的
+        _med = sorted(intervals)[len(intervals) // 2]
+        _near = sum(1 for iv in intervals if abs(iv - _med) <= 0.3 * _med) / len(intervals)
+        _jittered = cv > 0.25 and len(intervals) >= 7 and _near >= 0.75 and _med >= 5
+        if cv <= 0.25 or _jittered:  # 間隔が規則的（または一定の幅で揺らしている）
+            _iv = _med if _jittered else mean_iv
+            _proto = "UDP" if (src, dst, dport) in udp_beacon_keys else "TCP"
+            _sni, _ja3 = _tls_by_flow.get((src, dst, dport), ("", ""))
+            _what = "送信" if _proto == "UDP" else "接続"
             result["beaconing"].append({
-                "src": src, "dst": dst, "dst_port": dport,
-                "count": len(ts_sorted), "interval_sec": round(mean_iv, 1),
-                "regularity": round(1 - cv, 2),
-                "detail": f"{src} → {dst}:{dport} へ 約{mean_iv:.0f}秒間隔で{len(ts_sorted)}回の"
-                          "規則的な接続 — C2ビーコニング（マルウェアの定期通信）の可能性",
+                "src": src, "dst": dst, "dst_port": dport, "protocol": _proto,
+                "count": len(ts_sorted), "interval_sec": round(_iv, 1),
+                "regularity": round(1 - cv, 2) if not _jittered else round(_near, 2),
+                "jitter": _jittered, "sni": _sni, "ja3": _ja3,
+                "detail": f"{src} → {dst}:{dport}/{_proto} へ 約{_iv:.0f}秒間隔で{len(ts_sorted)}回の"
+                          + ("間隔を揺らした（jitter 付きの）" if _jittered else "規則的な")
+                          + _what
+                          + (f"（SNI: {_sni}）" if _sni else "")
+                          + " — C2ビーコニング（マルウェアの定期通信）の可能性",
             })
     result["beaconing"].sort(key=lambda x: x["count"], reverse=True)
 
@@ -3659,7 +3895,10 @@ def analyze_pcap(data: bytes) -> dict:
             continue  # DNSトンネリングとして別途報告済み
         _reason = ""
         _sev = "medium"
-        if _SUSPICIOUS_HOST_RE.search(_dom):
+        _grp = next(((g, sv, rs) for rx, g, sv, rs in _TLS_INDICATORS["domains"] if rx.search(_dom)), None)
+        if _grp:
+            _reason, _sev = _grp[2], _grp[1]
+        elif _SUSPICIOUS_HOST_RE.search(_dom):
             _reason = "コード共有/ファイル持ち出しに悪用されやすいサービス"
         elif _is_dga_like(_dom):
             _reason = "DGA(自動生成)らしい高エントロピーなドメイン"
@@ -3668,7 +3907,7 @@ def analyze_pcap(data: bytes) -> dict:
             _reason = "マルウェアに悪用されやすい無料/動的DNS・TLD"
         if _reason:
             result["suspicious_destinations"].append({
-                "domain": _dom, "severity": _sev,
+                "domain": _dom, "severity": _sev, "group": _grp[0] if _grp else "",
                 "clients": sorted(_info["clients"])[:10], "client_count": len(_info["clients"]),
                 "access_count": _info["count"], "via": ",".join(sorted(_info["via"])),
                 "detail": f"配下端末({len(_info['clients'])}台) が {_dom} へアクセス — {_reason}",
@@ -3688,6 +3927,62 @@ def analyze_pcap(data: bytes) -> dict:
                           "— 大容量データ持ち出しの可能性（外部宛て）",
             })
     result["data_exfil"].sort(key=lambda x: x["bytes"], reverse=True)
+
+    # ── 暗号化通信の外側の不審点（中身は見ずに ClientHello と JA3 だけで判定） ──
+    # ・SNI なしで外部の IP へ TLS: ブラウザは名前で接続し SNI を必ず送る。IP 直打ちの
+    #   C2 や自作ツールは SNI を送らないことが多い（ClientHello が 1 パケットに収まった
+    #   ものだけ判定。分割された大きな ClientHello は SNI が後ろにあるので判定しない）
+    # ・SNI が IP アドレス: RFC 6066 で禁止。正規のクライアントは送らない
+    # ・既知の悪性 JA3: threat_intel（SSLBL JA3 等）と tls_indicators.json の一覧で照合
+    try:
+        import threat_intel as _ti_tls
+    except Exception:
+        _ti_tls = None
+    _ip_like = re.compile(r"^(\d{1,3}(\.\d{1,3}){3}|\[?[0-9a-fA-F:]+:[0-9a-fA-F:]*\]?)$")
+    _tls_anom: dict = {}
+
+    def _add_tls_anom(kind, sev, h, detail, **extra):
+        _k = (kind, h["ch_src"], h["ch_dst"], h["ch_dport"])
+        e = _tls_anom.get(_k)
+        if e is None:
+            _tls_anom[_k] = {"type": kind, "severity": sev, "client": h["ch_src"],
+                             "server": h["ch_dst"], "server_port": h["ch_dport"],
+                             "sni": h.get("ch_sni") or h.get("sni") or "", "ja3": h.get("ja3") or "",
+                             "count": 1, "detail": detail, **extra}
+        else:
+            e["count"] += 1
+
+    for _h in tls_hs.values():
+        if not _h.get("client_hello") or not _h.get("ch_src"):
+            continue
+        _sni = _h.get("ch_sni") or _h.get("sni") or ""
+        if not _sni and _h.get("ch_complete") and not _is_private_ip(_h["ch_dst"]):
+            _add_tls_anom("no_sni", "medium", _h,
+                          f"{_h['ch_src']} → {_h['ch_dst']}:{_h['ch_dport']} へ SNI なしで TLS 接続"
+                          " — 名前ではなく IP を直接指定した通信（C2・自作ツールでよく見られる）")
+        elif _sni and _ip_like.match(_sni):
+            _add_tls_anom("ip_sni", "medium", _h,
+                          f"{_h['ch_src']} → {_h['ch_dst']}:{_h['ch_dport']} の SNI が IP アドレス（{_sni}）"
+                          " — 規格では使えない値。一般的なブラウザやライブラリは送らない")
+        _j = (_h.get("ja3") or "").lower()
+        if _j:
+            _bad = None
+            if _j in _TLS_INDICATORS["ja3"]:
+                _bad = {"name": _TLS_INDICATORS["ja3"][_j], "source": "tls_indicators.json"}
+            elif _ti_tls is not None:
+                try:
+                    _bad = _ti_tls.check_ja3(_j)
+                except Exception:
+                    _bad = None
+            if _bad:
+                _add_tls_anom("known_bad_ja3", "high", _h,
+                              f"{_h['ch_src']} の TLS 指紋（JA3 {_j}）が既知の悪性一覧に一致"
+                              f"（{_bad['name'] or '理由不明'}、{_bad['source']}）"
+                              " — 同じ指紋の正規ツールもあるので、接続先と合わせて確認",
+                              indicator=_bad["name"], indicator_source=_bad["source"])
+    _sev_rank_t = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    result["tls_anomalies"] = sorted(_tls_anom.values(),
+                                     key=lambda x: (_sev_rank_t.get(x["severity"], 9), -x["count"]))
 
     # ── 振る舞い検知⑤: ホスト別リスクスコアリング ──
     # 個々の検知を送信元ホスト単位で束ね、重み付き合計で危険度(0-100)を算出する。
@@ -3730,6 +4025,17 @@ def analyze_pcap(data: bytes) -> dict:
             _add_risk(_c, _pts, f"怪しい外部アクセス:{sd['domain']}")
     for de in result["data_exfil"]:
         _add_risk(de["src"], 25, "大容量外部送信")
+    _scan_pts = {"stealth_scan": (22, "ステルススキャン(FIN/NULL/Xmas)"), "udp_scan": (18, "UDPポートスキャン"),
+                 "ping_sweep": (8, "pingスイープ"), "arp_sweep": (8, "ARPスイープ")}
+    for sp_item in result.get("scan_patterns", []):
+        if sp_item["type"] in _scan_pts:
+            _pts, _lbl = _scan_pts[sp_item["type"]]
+            _add_risk(sp_item.get("src"), _pts, _lbl)
+    for ta in result.get("tls_anomalies", []):
+        _pts = {"known_bad_ja3": 30, "no_sni": 10, "ip_sni": 12}.get(ta["type"], 10)
+        _lbl = {"known_bad_ja3": "既知の悪性JA3", "no_sni": "SNIなしの外部TLS",
+                "ip_sni": "IPアドレスのSNI"}.get(ta["type"], ta["type"])
+        _add_risk(ta["client"], _pts, _lbl)
 
     for host, r in _risk.items():
         score = min(100, r["score"])
@@ -5761,6 +6067,7 @@ _ATTACK_FIELD_MAP = {
     "threat_intel_hits":       [("T1071", "Application Layer Protocol")],
     "suspicious_destinations": [("T1090", "Proxy")],
     "ja3_reuse":               [("T1071", "Application Layer Protocol")],
+    "tls_anomalies":           [("T1573", "Encrypted Channel")],
     "vpn_tunnel_detections":   [("T1572", "Protocol Tunneling")],
 }
 
