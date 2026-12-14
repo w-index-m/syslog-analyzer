@@ -18,6 +18,8 @@ FortiGate/Palo Alto/CiscoなどのUTM/IPSログから侵入検知・マルウェ
 
 > 📘 **使い方の詳細は [docs/使い方ガイド.md](docs/使い方ガイド.md) を参照してください。**
 > 各タブの操作、パケット解析・CTF機能、Slack通知、AIエンジンの選び方などをまとめています。
+>
+> 🗺️ **パケットキャプチャと syslog 受信でできることの図解は [docs/pcap-syslog-capabilities.ja.md](docs/pcap-syslog-capabilities.ja.md)**（スライド版: [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx) / [English](docs/slides/pcap-syslog-capabilities.en.pptx)）
 
 役に立ったら ⭐ **Star** をいただけると嬉しいです。
 
