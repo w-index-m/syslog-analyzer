@@ -111,6 +111,30 @@ snort -c /etc/snort/snort.conf -r capture.pcap -l out -k none -A fast -K none
 
 Snort 3 の alert_json は、既定の列に `msg`（ルールのメッセージ）が入りません。上のように `fields` で指定すると一覧が読みやすくなります。
 
+## 公開環境に Suricata を入れておく
+
+アプリを動かす環境に Suricata をあらかじめ入れてあるので、Streamlit Cloud 版でも Docker 版でも「▶ Suricata で解析」がそのまま使えます。
+
+| 環境 | 入れ方 | ルールの置き場所 |
+|---|---|---|
+| Streamlit Community Cloud | `packages.txt` に `suricata` を書いてある（デプロイ時に apt で入る） | `~/.cache/syslog-analyzer/ids-rules`（再起動で消えたら取り直す） |
+| Docker / docker-compose | `Dockerfile` で `apt-get install suricata` | `/data/ids-rules`（`syslog-data` ボリュームに残る） |
+
+### ルールは使うときに取得する
+
+ルールはリポジトリにもイメージにも入れていません。初めて「▶ Suricata で解析」を押したときに、ET Open を配布元（rules.emergingthreats.net）から取得してキャッシュします。24 時間たつと次の解析のときに取り直し、取り直せなかったときは前回のルールを使います。画面の「📥 取得」「🔄 取得し直す」で手動でも取得できます。
+
+- Snort 3 が入っている環境では、Snort 3 Community Rules（snort.org）も同じように取得します
+- 取得できないとき（外に出られないネットワークなど）は、Suricata の設定ファイルどおりのルールで動きます
+
+### メモリについて
+
+ET Open は有効なルールだけで数万件あり、Suricata は読み込みに数百 MB から 1 GB 以上のメモリを使います。Streamlit Cloud では使えるメモリが限られるので、クラウド版では検知エンジンを省メモリ設定（`detect.profile=low`・`detect.sgh-mpm-context=single`）で動かします。ほかの環境でも `SURICATA_LOW_MEMORY=1` で同じ設定にできます。
+
+### Snort について
+
+Snort は公開環境には入れていません。Streamlit Cloud と Docker のもとになっている Debian には Snort のパッケージが無く、Snort 3 はソースからのビルドが必要なためです。Snort を使うときは、手元に入れて「その場で実行」するか、別の場所で動かした結果ファイルを取り込んでください。
+
 ## アプリからその場で動かすときの設定
 
 アプリは `PATH` から `suricata` / `snort` を探します。場所やルールを変えたいときは環境変数か、画面の「⚙️ ルールと設定ファイルの場所」で指定します。
@@ -118,11 +142,13 @@ Snort 3 の alert_json は、既定の列に `msg`（ルールのメッセージ
 | 環境変数 | 意味 | 空のとき |
 |---|---|---|
 | `SURICATA_BIN` | suricata の実行ファイル | `PATH` から探す |
-| `SURICATA_RULES` | `-S` で渡すルールファイル（そのファイルだけを使う） | suricata.yaml の設定どおり |
+| `SURICATA_RULES` | `-S` で渡すルールファイル（そのファイルだけを使う） | 取得済みの ET Open、無ければ suricata.yaml の設定どおり |
 | `SURICATA_CONFIG` | `-c` で渡す suricata.yaml | 既定の場所 |
 | `SNORT_BIN` | snort の実行ファイル | `PATH` から探す |
 | `SNORT_CONFIG` | `-c` で渡す snort.lua（Snort 3）/ snort.conf（Snort 2） | `/usr/local/etc/snort/` か `/etc/snort/` |
-| `SNORT_RULES` | `-R` で渡すルールファイル（Snort 3 のみ。Snort 2 は snort.conf の include で指定） | 設定ファイルの指定どおり |
+| `SNORT_RULES` | `-R` で渡すルールファイル（Snort 3 のみ。Snort 2 は snort.conf の include で指定） | 取得済みの Community Rules、無ければ設定ファイルの指定どおり |
+| `IDS_RULES_DIR` | 取得したルールの置き場所 | `~/.cache/syslog-analyzer/ids-rules` |
+| `SURICATA_LOW_MEMORY` | `1` で Suricata を省メモリ設定で動かす | クラウド版だけ省メモリ |
 
 - 実行は pcap を一時フォルダに書き出して行い、終わったら消します。5 分で打ち切ります
 - Streamlit Cloud で公開しているときは、ゲストは画面からパスを変えられません（環境変数の設定だけを使います）
@@ -131,7 +157,7 @@ Snort 3 の alert_json は、既定の列に `msg`（ルールのメッセージ
 ## ライセンスについて
 
 - Suricata と Snort はどちらも GPLv2 のソフトウェアです。このアプリは外部のコマンドとして呼び出すだけで、同梱はしていません
-- ルールセットはこのリポジトリに入れていません。ET Open はルールファイル冒頭のライセンス表記に、Snort のルールは snort.org の各ライセンス（Community は GPLv2、Registered / Subscriber は Snort Subscriber Rule License）に従ってください。Registered / Subscriber のルールは再配布できないので、公開リポジトリにコミットしないでください
+- ルールセットはこのリポジトリにもイメージにも入れていません。動いているアプリが配布元から取得して使うだけで、利用者に配ることはしません。ET Open はルールファイル冒頭のライセンス表記に、Snort のルールは snort.org の各ライセンス（Community は GPLv2、Registered / Subscriber は Snort Subscriber Rule License）に従ってください。Registered / Subscriber のルールは再配布できないので、公開リポジトリにコミットしないでください
 
 ## 試し方
 
@@ -142,4 +168,4 @@ python3 test_external_ids.py     # 取り込みのテスト。suricata / snort �
 suricata -r scen_pcap_showcase.pcap -S samples/external_ids/demo.rules -l out -k none
 ```
 
-確認した組み合わせ: Suricata 7.0.3 と Snort 2.9.20（どちらも Ubuntu 24.04 の apt）で実際に pcap を読ませています。Snort 3 は、ドキュメントどおりの alert_json の形で作ったサンプルで取り込みだけを確認しています。
+確認した組み合わせ: Suricata 7.0.3 と Snort 2.9.20（どちらも Ubuntu 24.04 の apt）で実際に pcap を読ませています。Suricata は root 以外のユーザー・省メモリ設定でも動くことを確かめました。Streamlit Cloud と Docker イメージでの起動、ET Open 全体での実行とメモリ量は確かめていません。Snort 3 は、ドキュメントどおりの alert_json の形で作ったサンプルで取り込みだけを確認しています。

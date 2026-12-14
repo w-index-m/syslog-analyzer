@@ -25,7 +25,9 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -433,8 +435,138 @@ def _result(engine, version, cmd, ok, error="", log="", parsed=None) -> dict:
             "command": " ".join(cmd), "log_tail": _tail(log), **parsed}
 
 
+# ═══════════════════════════════════════════════════════
+#  無料ルールセットの取得（起動後に必要になった時点でダウンロードする）
+#  ルールはリポジトリに含めない。取得したものはキャッシュに置き、24 時間は使い回す。
+# ═══════════════════════════════════════════════════════
+RULESETS = {
+    # ET Open（Proofpoint）。suricata-update の既定と同じ配布元
+    "et_open": {
+        "label": "ET Open（Suricata 用）",
+        "urls": ["https://rules.emergingthreats.net/open/suricata-{ver}/emerging.rules.tar.gz"],
+        "file": "et-open.rules",
+    },
+    # Snort 3 Community Rules（Cisco Talos、GPLv2、登録不要）
+    "snort3_community": {
+        "label": "Snort 3 Community Rules",
+        "urls": ["https://www.snort.org/downloads/community/snort3-community-rules.tar.gz"],
+        "file": "snort3-community.rules",
+    },
+}
+RULES_MAX_AGE_HOURS = 24
+MAX_RULES_DOWNLOAD = 100 * 1024 * 1024  # 100MB
+
+
+def rules_dir() -> Path:
+    """ルールの置き場所。IDS_RULES_DIR が無ければ ~/.cache、書けなければ一時フォルダ。"""
+    d = os.environ.get("IDS_RULES_DIR", "").strip()
+    cand = Path(d).expanduser() if d else Path.home() / ".cache" / "syslog-analyzer" / "ids-rules"
+    try:
+        cand.mkdir(parents=True, exist_ok=True)
+        return cand
+    except OSError:
+        return Path(tempfile.gettempdir()) / "syslog-analyzer-ids-rules"
+
+
+def cached_rules(kind: str) -> dict | None:
+    """取得済みのルールがあれば {"path", "rules", "fetched_at", "source", "age_hours"} を返す。"""
+    spec = RULESETS[kind]
+    path = rules_dir() / spec["file"]
+    meta_path = path.with_suffix(".json")
+    if not path.is_file():
+        return None
+    meta = {}
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    fetched = meta.get("fetched_at") or path.stat().st_mtime
+    return {"path": str(path), "rules": meta.get("rules"), "fetched_at": fetched,
+            "source": meta.get("source", ""), "age_hours": (time.time() - fetched) / 3600}
+
+
+def _download(url: str, timeout: int = 60) -> bytes:
+    import requests
+    with requests.get(url, timeout=timeout, stream=True,
+                      headers={"User-Agent": "syslog-analyzer-ids-rules"}) as r:
+        r.raise_for_status()
+        buf = bytearray()
+        for chunk in r.iter_content(1024 * 256):
+            buf.extend(chunk)
+            if len(buf) > MAX_RULES_DOWNLOAD:
+                raise ValueError("ダウンロードが大きすぎます")
+        return bytes(buf)
+
+
+def _combine_rules_from_tar(data: bytes) -> tuple:
+    """tar.gz の中の *.rules をつないで 1 本にする。ディスクには展開しない。(本文, 有効なルール数)"""
+    import io
+    parts = []
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
+        for m in sorted(tf.getmembers(), key=lambda m: m.name):
+            if not (m.isfile() and m.name.endswith(".rules")):
+                continue
+            f = tf.extractfile(m)
+            if f is None:
+                continue
+            parts.append(f"# ---- {Path(m.name).name}\n" + f.read().decode("utf-8", errors="replace"))
+    text = "\n".join(parts)
+    count = sum(1 for ln in text.splitlines()
+                if ln.lstrip().startswith(("alert ", "drop ", "reject ", "pass ", "block ")))
+    return text, count
+
+
+def _ruleset_urls(kind: str, engine_version: str = "") -> list:
+    urls = []
+    for tmpl in RULESETS[kind]["urls"]:
+        if "{ver}" not in tmpl:
+            urls.append(tmpl)
+            continue
+        v = engine_version or "7.0.3"
+        major = v.split(".")[0]
+        for cand in dict.fromkeys([v, f"{major}.0", f"{major}.0.0"]):
+            urls.append(tmpl.format(ver=cand))
+    return urls
+
+
+def fetch_rules(kind: str, engine_version: str = "", force: bool = False,
+                max_age_hours: float = RULES_MAX_AGE_HOURS) -> dict:
+    """
+    無料ルールセットを取得してキャッシュに保存する。新しいキャッシュがあればそれを返す。
+    返り値: {"ok", "path", "rules", "cached", "source", "error"}
+    """
+    have = cached_rules(kind)
+    if have and not force and have["age_hours"] < max_age_hours:
+        return {"ok": True, "cached": True, "error": "", **have}
+    errors = []
+    for url in _ruleset_urls(kind, engine_version):
+        try:
+            text, count = _combine_rules_from_tar(_download(url))
+        except Exception as e:  # noqa: BLE001  取得元ごとに失敗理由だけ残して次を試す
+            errors.append(f"{url}: {type(e).__name__}: {e}")
+            continue
+        if count == 0:
+            errors.append(f"{url}: ルールが入っていませんでした")
+            continue
+        d = rules_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        path = d / RULESETS[kind]["file"]
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)
+        meta = {"source": url, "rules": count, "fetched_at": time.time()}
+        path.with_suffix(".json").write_text(json.dumps(meta), encoding="utf-8")
+        return {"ok": True, "cached": False, "error": "", "path": str(path), **meta}
+    if have:  # 取得できなくても古いキャッシュがあればそれを使う
+        return {"ok": True, "cached": True, "error": "更新に失敗したため前回のルールを使います: "
+                + " / ".join(errors), **have}
+    return {"ok": False, "cached": False, "path": None, "rules": 0, "source": "",
+            "error": " / ".join(errors) or "取得元がありません"}
+
+
 def run_suricata(pcap_bytes: bytes, rules_path: str | None = None,
-                 config_path: str | None = None, timeout: int = DEFAULT_TIMEOUT) -> dict:
+                 config_path: str | None = None, timeout: int = DEFAULT_TIMEOUT,
+                 low_memory: bool | None = None, use_cached_rules: bool = True) -> dict:
     """
     suricata -r で pcap を読ませ、eve.json（無ければ fast.log）を取り込む。
     rules_path を渡すと -S でそのファイルだけを使う（省略時は suricata.yaml の設定どおり。
@@ -444,8 +576,14 @@ def run_suricata(pcap_bytes: bytes, rules_path: str | None = None,
     if not bin_:
         return _result("Suricata", "", [], False,
                        "suricata が見つかりません。docs/external-ids.ja.md の手順で入れてください。")
-    rules_path = _abs(rules_path or os.environ.get("SURICATA_RULES") or None)
+    rules_path = rules_path or os.environ.get("SURICATA_RULES") or None
+    if not rules_path and use_cached_rules:
+        _c = cached_rules("et_open")
+        rules_path = _c["path"] if _c else None
+    rules_path = _abs(rules_path)
     config_path = _abs(config_path or os.environ.get("SURICATA_CONFIG") or None)
+    if low_memory is None:
+        low_memory = os.environ.get("SURICATA_LOW_MEMORY", "") == "1"
     for _p in (rules_path, config_path):
         if _p and not Path(_p).is_file():
             return _result("Suricata", "", [], False, f"ファイルが見つかりません: {_p}")
@@ -460,6 +598,9 @@ def run_suricata(pcap_bytes: bytes, rules_path: str | None = None,
             cmd += ["-c", config_path]
         if rules_path:
             cmd += ["-S", rules_path]
+        if low_memory:
+            # 検知エンジンのメモリを抑える（ET Open 全体を小さなサーバーで読むとき用）
+            cmd += ["--set", "detect.profile=low", "--set", "detect.sgh-mpm-context=single"]
         rc, log = _run(cmd, timeout, tmp)
         eve, fast = out / "eve.json", out / "fast.log"
         if eve.is_file() and eve.stat().st_size:
@@ -491,7 +632,11 @@ def run_snort(pcap_bytes: bytes, config_path: str | None = None, rules_path: str
     ver = _version([bin_, "-V"])
     major = int(ver.split(".")[0]) if ver[:1].isdigit() else 3
     config_path = _abs(config_path or os.environ.get("SNORT_CONFIG") or None)
-    rules_path = _abs(rules_path or os.environ.get("SNORT_RULES") or None)
+    rules_path = rules_path or os.environ.get("SNORT_RULES") or None
+    if not rules_path and major >= 3:
+        _c = cached_rules("snort3_community")
+        rules_path = _c["path"] if _c else None
+    rules_path = _abs(rules_path)
     for _p in (rules_path, config_path):
         if _p and not Path(_p).is_file():
             return _result("Snort", ver, [], False, f"ファイルが見つかりません: {_p}")
