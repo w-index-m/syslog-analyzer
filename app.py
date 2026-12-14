@@ -225,6 +225,165 @@ def _show_table_top_n(df, csv_name: str, dl_key: str, limit: int = 20):
         st.dataframe(df, width='stretch', hide_index=True)
 
 
+_EXT_SEV_ICON = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🟢"}
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _cached_ids_engine_status() -> dict:
+    import external_ids
+    return external_ids.engine_status()
+
+
+def _render_external_ids_section(pcap_bytes, builtin_alerts, pcap_key: str = "", key_prefix: str = "ext"):
+    """
+    外部IDSエンジン（Suricata / Snort）の検知結果を表示する。
+      - その場で実行: このマシンに suricata / snort があれば pcap を読ませる
+      - 取り込み: 別の場所で動かした eve.json / alert_json / fast.log を読む
+    組み込みシグネチャ（builtin_alerts）とは通信単位で突き合わせる。
+    """
+    import external_ids
+
+    st.markdown("---")
+    st.markdown("### 🧪 外部IDSエンジン（Suricata / Snort）")
+    st.caption("本物のIDSエンジンに pcap を読ませた結果を表示します。組み込みシグネチャ（上のIPS検査）は"
+               "パケット先頭の簡易照合なので、ET Open・Snort Community などの数万件のルールで"
+               "見直したいときに使います。手順は docs/external-ids.ja.md を見てください。")
+
+    _state_key = f"_{key_prefix}_ids_results"
+    _results = st.session_state.get(_state_key, {})
+    if _results.get("_pcap_key") != pcap_key:
+        # 別の pcap に切り替わったら、その場で実行した結果だけ捨てる（取り込んだファイルは残す）
+        _results = {k: v for k, v in _results.items() if k == "import"}
+        _results["_pcap_key"] = pcap_key
+
+    _status = _cached_ids_engine_status()
+    _local_ok = not _is_cloud_mode() or _is_admin_authenticated()
+
+    _c1, _c2 = st.columns(2)
+    for _col, _name, _label in ((_c1, "suricata", "Suricata"), (_c2, "snort", "Snort")):
+        with _col:
+            _s = _status.get(_name, {})
+            if _s.get("path"):
+                st.success(f"✅ {_label} {_s.get('version') or ''} が使えます（{_s['path']}）")
+            else:
+                st.info(f"{_label} はこのマシンに入っていません。結果ファイルの取り込みは使えます。")
+
+    if pcap_bytes and (_status["suricata"]["path"] or _status["snort"]["path"]):
+        with st.expander("⚙️ ルールと設定ファイルの場所（空欄なら既定の場所）", expanded=False):
+            if _local_ok:
+                _sur_rules = st.text_input("Suricata のルールファイル（-S）", value=_os.environ.get("SURICATA_RULES", ""),
+                                           placeholder="/var/lib/suricata/rules/suricata.rules",
+                                           key=f"{key_prefix}_sur_rules")
+                _snort_cfg = st.text_input("Snort の設定ファイル（-c）", value=_os.environ.get("SNORT_CONFIG", ""),
+                                           placeholder="/usr/local/etc/snort/snort.lua",
+                                           key=f"{key_prefix}_snort_cfg")
+                _snort_rules = st.text_input("Snort 3 のルールファイル（-R）", value=_os.environ.get("SNORT_RULES", ""),
+                                             placeholder="/usr/local/etc/rules/snort3-community.rules",
+                                             key=f"{key_prefix}_snort_rules")
+            else:
+                st.caption("🔒 クラウド公開中のゲスト利用では、環境変数 SURICATA_RULES / SNORT_CONFIG / "
+                           "SNORT_RULES の設定だけを使います（管理者ログインで変更できます）。")
+                _sur_rules = _snort_cfg = _snort_rules = ""
+        _b1, _b2 = st.columns(2)
+        with _b1:
+            if st.button("▶ Suricata で解析", key=f"{key_prefix}_run_sur",
+                         disabled=not _status["suricata"]["path"]):
+                with st.spinner("Suricata で解析中..."):
+                    _results["suricata"] = external_ids.run_suricata(pcap_bytes, rules_path=_sur_rules or None)
+        with _b2:
+            if st.button("▶ Snort で解析", key=f"{key_prefix}_run_snort",
+                         disabled=not _status["snort"]["path"]):
+                with st.spinner("Snort で解析中..."):
+                    _results["snort"] = external_ids.run_snort(pcap_bytes, config_path=_snort_cfg or None,
+                                                               rules_path=_snort_rules or None)
+
+    _up = st.file_uploader(
+        "結果ファイルを取り込む（Suricata eve.json / Snort 3 alert_json / fast.log）",
+        type=["json", "txt", "log"], key=f"{key_prefix}_ids_upload",
+        help="別のサーバーで `suricata -r capture.pcap` や `snort -r capture.pcap -A alert_json` を"
+             "動かした結果を読み込みます。複数エンジンの出力を1つにまとめたファイルでも読めます。")
+    if _up is not None and _check_upload_size_ok(_up, _is_cloud_mode()):
+        _imp_key = f"{_up.name}_{_up.size}"
+        if _results.get("import", {}).get("_file_key") != _imp_key:
+            _parsed = external_ids.parse_ids_output(_up.read(), _up.name)
+            _parsed.update({"ok": True, "error": "", "engine": "取り込み", "_file_key": _imp_key,
+                            "command": f"取り込み: {_up.name}", "log_tail": ""})
+            _results["import"] = _parsed
+    st.session_state[_state_key] = _results
+
+    _runs = [v for k, v in _results.items() if k != "_pcap_key"]
+    if not _runs:
+        return
+    _all = []
+    for _r in _runs:
+        if not _r.get("ok"):
+            st.error(f"❌ {_r.get('engine')}: {_r.get('error')}")
+            if _r.get("log_tail"):
+                st.code(_r["log_tail"], language="text")
+            continue
+        _engines = ", ".join(f"{k} {v}件" for k, v in _r.get("engines", {}).items()) or "検知 0 件"
+        _note = []
+        if _r.get("skipped"):
+            _note.append(f"読めなかった行 {_r['skipped']}")
+        if _r.get("truncated"):
+            _note.append(f"{external_ids.MAX_EVENTS:,} 件で打ち切り")
+        _src = (_r.get("command", "") if _r.get("engine") == "取り込み"
+                 else f"{_r.get('engine', '')} {_r.get('version', '')} で実行")
+        st.caption(f"・{_src} → {_engines}" + (f"（{' / '.join(_note)}）" if _note else ""))
+        _all.extend(_r.get("alerts", []))
+    if not _all:
+        st.caption("アラートはありませんでした。ルールが読み込まれているか、ログ（エラー表示）を確認してください。")
+        return
+
+    _agg = external_ids.aggregate_alerts(_all)
+    _crit = sum(1 for a in _agg if a["severity"] == "critical")
+    _high = sum(1 for a in _agg if a["severity"] == "high")
+    _m = st.columns(4)
+    _m[0].metric("アラート件数", f"{len(_all):,}")
+    _m[1].metric("通信×ルールの組", len(_agg))
+    _m[2].metric("重大 (critical)", _crit)
+    _m[3].metric("高 (high)", _high)
+
+    _engs = sorted({a["engine"] for a in _agg})
+    _f1, _f2 = st.columns(2)
+    with _f1:
+        _eng_sel = st.multiselect("エンジン", _engs, default=_engs, key=f"{key_prefix}_ids_eng")
+    with _f2:
+        _sev_sel = st.selectbox("表示する最低重大度", ["すべて", "medium以上", "high以上", "criticalのみ"],
+                                key=f"{key_prefix}_ids_sev")
+    _sev_max = {"すべて": 3, "medium以上": 2, "high以上": 1, "criticalのみ": 0}[_sev_sel]
+    _order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    _view = [a for a in _agg if a["engine"] in _eng_sel and _order.get(a["severity"], 9) <= _sev_max]
+    if not _view:
+        st.caption("この条件に当たるアラートはありません。")
+    else:
+        _df = pd.DataFrame(_view)
+        _df["重大度"] = _df["severity"].map(lambda s: f"{_EXT_SEV_ICON.get(s, '⚪')} {s}")
+        _df_show = _df[["重大度", "engine", "sig_id", "msg", "classification", "protocol",
+                        "src", "dst", "dst_port", "count", "cve"]].rename(columns={
+            "engine": "エンジン", "sig_id": "ルール(gid:sid:rev)", "msg": "メッセージ",
+            "classification": "分類", "protocol": "プロトコル", "src": "送信元IP", "dst": "宛先IP",
+            "dst_port": "宛先Port", "count": "回数", "cve": "CVE"})
+        _show_table_top_n(_df_show, "external_ids_alerts.csv", f"{key_prefix}_ids_csv")
+
+    with st.expander("ルール別の件数"):
+        st.dataframe(pd.DataFrame(external_ids.top_signatures(_view or _agg)).rename(columns={
+            "engine": "エンジン", "sig_id": "ルール", "msg": "メッセージ", "severity": "重大度",
+            "classification": "分類", "count": "件数"}), width='stretch', hide_index=True)
+
+    if builtin_alerts is not None:
+        _cmp = external_ids.compare_with_builtin(_agg, builtin_alerts)
+        st.markdown(f"**組み込みシグネチャとの突き合わせ**（送信元・宛先・宛先ポートの単位）: "
+                    f"両方 {_cmp['both']} ／ 外部エンジンのみ {_cmp['external_only']} ／ "
+                    f"組み込みのみ {_cmp['builtin_only']}")
+        if _cmp["rows"]:
+            with st.expander("通信ごとの内訳"):
+                _show_table_top_n(pd.DataFrame(_cmp["rows"]).rename(columns={
+                    "src": "送信元IP", "dst": "宛先IP", "dst_port": "宛先Port", "detected_by": "検知した側",
+                    "external_engines": "外部エンジン", "builtin_signatures": "組み込みシグネチャ"}),
+                    "ids_vs_builtin.csv", f"{key_prefix}_ids_cmp_csv")
+
+
 def _render_pcap_ai_diagnosis(res: dict, key_prefix: str = "main"):
     """
     pcap解析結果に対する「🤖 AI診断実行」ボタンとレポート表示。
@@ -5086,6 +5245,13 @@ with tab_pcap:
                     for _ie in res.get("icmp_exfil", []):
                         st.markdown(f"- 🔴 **ICMPエクスフィル**: {_ie['detail']}")
 
+            # ── 🧪 外部IDSエンジン（Suricata / Snort）の検知結果 ──
+            try:
+                _render_external_ids_section(st.session_state.get("_pcap_bytes"), res.get("ips_alerts", []),
+                                             pcap_key=str(st.session_state.get("_pcap_key", "")))
+            except Exception as _ext_err:
+                st.warning(f"外部IDSエンジンの表示に失敗しました: {_ext_err}")
+
             # ── 🏭 産業用プロトコル（Modbus/DNP3 の制御系通信） ──
             _ind_alerts = res.get("industrial_alerts", [])
             _ind_sum = res.get("industrial_summary", {})
@@ -6713,6 +6879,11 @@ with tab_pcap:
                 st.bar_chart(df_icmp.set_index("label")["count"])
 
     else:
+        # pcap が無くても、別の場所で動かした Suricata / Snort の結果ファイルは取り込める
+        try:
+            _render_external_ids_section(None, None)
+        except Exception as _ext_err:
+            st.warning(f"外部IDSエンジンの表示に失敗しました: {_ext_err}")
         st.markdown("""
 ### 使い方
 
