@@ -9,7 +9,8 @@ flowchart LR
   A["ips_signatures.json<br/>リポジトリに入っている組み込み<br/>46 件"] --> M["pcap_analyzer.py<br/>起動時にマージ"]
   B["ips_signatures_imported.json<br/>ips_rule_import.py で作る<br/>（.gitignore 対象）"] -.あれば.-> M
   R["Snort / Suricata のルール<br/>（ET Open・Snort Community など）"] --> I["ips_rule_import.py"] --> B
-  M --> S["パケットごとに先頭 2000 バイトを照合<br/>URL デコード版でも照合"]
+  M --> S["組み込み: パケットごとに先頭 2000 バイトを正規表現で照合<br/>URL デコード版でも照合"]
+  M --> E["取り込んだルール: snort_rule_engine.py が<br/>ポート・向き・content の位置・pcre・HTTP/DNS/TLS の場所を<br/>ルールどおりに照合"]
 ```
 
 ## 組み込みシグネチャ（46 件）
@@ -77,12 +78,28 @@ flowchart LR
 3. `ips_signatures_imported.json` ができ、次の起動から組み込みと合わせて使われます。件数は取り込んだルールしだいで、数千件になることもあります。
 4. `python3 check_all.py` で、取り込んだパターンも含めて読み込めるか確かめます。
 
-### 取り込みの注意
+### 取り込んだルールの照合のしかた
 
-- 変換は**簡易的**です。`msg`・`content`・`pcre`・`classtype`・`sid`・`reference` だけを使い、ポート・方向・`flow`・`depth` / `offset` / `distance` などの条件は捨てます。複数の `content` は出現順に「300 バイト以内に続く」として連結します。そのため、元のルールより**誤検知が増えます**。
-- `content` も `pcre` も無いルールと、Python の正規表現として読めないルールは取り込まれません。
+取り込んだルールは、正規表現に変換するのではなく、**元のルールの条件をそのまま読んで照合します**（`snort_rule_engine.py`）。取り込みの最後に、条件をすべて読めた本数と一部読めなかった本数が表示されます。
+
+読む条件:
+
+| 種類 | 読むもの |
+|---|---|
+| ヘッダー | プロトコル（`tcp`/`udp`/`http`/`tls`/`dns` など）、送信元・宛先の IP とポート（`$HOME_NET`・`$HTTP_PORTS` などの変数、`!`・`[...]`・範囲）、`->` / `<>` |
+| 中身 | 複数の `content`（`|00 01|` の 16 進、`!` の否定）、`nocase`・`offset`・`depth`・`distance`・`within`・`startswith`・`endswith`、`pcre`（`i s m x R` など） |
+| 場所 | Suricata の `http.uri`・`http.header`・`http.method`・`http.host`・`http.user_agent`・`http.cookie`・`http.request_body`・`dns.query`・`tls.sni` など、Snort 2 の `http_uri` などの修飾子、Snort 3 の `http_uri;` の書き方 |
+| その他 | `flow:to_server` / `to_client`、`dsize`、`urilen`、`isdataat`、`flowbits:noalert`（このルールは単独では知らせないので取り込まない） |
+
+注意:
+
+- **1 パケットずつ照合します。** TCP の組み立て直しはしないので、複数パケットに分かれた要求や応答の中身には当たりません。
+- `flowbits:isset`・`byte_test`・`byte_jump`・`threshold` など、読めない条件は**無視して残りの条件で照合**します。こうしたルールの検知には「一部の条件を無視」と表示され、どの条件を無視したかも出ます。誤検知の可能性があるので、外部の IDS エンジン（[external-ids.ja.md](external-ids.ja.md)）での確認をおすすめします。
+- `$EXTERNAL_NET` は「どこでも」として扱います（社内どうしの通信も見るため）。`$HOME_NET` はプライベートアドレス（10/8・172.16/12・192.168/16 など）です。
 - 重大度は `classtype` から決めます（例: `trojan-activity` → critical、`attempted-recon` → medium、未知の値は medium）。
 - `ips_signatures_imported.json` は `.gitignore` に入っているので、**リポジトリには入りません**。デプロイ先ごとに取り込みが必要です。
-- 照合は各パケットの先頭 2000 バイトだけです。
+- 取り込んだルールは各パケットの先頭 64KB まで、組み込みのシグネチャは先頭 2000 バイトまでを見ます。
+- 速さの目安: テスト用の HTTP ルール 3,000 本で 1 パケットあたり約 2 ミリ秒（この開発環境での計測）。数万本を取り込むと解析に時間がかかるので、使う分類だけを取り込むのがおすすめです。
+- 以前の取り込み（正規表現への変換）で作った `ips_signatures_imported.json` は、そのまま正規表現として使われます。条件どおりに照合するには取り込み直してください。
 
 > README の「1600+」は取り込み後の件数を指しているかもしれませんが、コードからは確かめられません。リポジトリに入っている組み込みは 46 件です。

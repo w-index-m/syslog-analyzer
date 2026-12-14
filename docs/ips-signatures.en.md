@@ -9,7 +9,8 @@ flowchart LR
   A["ips_signatures.json<br/>built in, in the repository<br/>46 signatures"] --> M["pcap_analyzer.py<br/>merged at startup"]
   B["ips_signatures_imported.json<br/>made by ips_rule_import.py<br/>(git-ignored)"] -.if present.-> M
   R["Snort / Suricata rules<br/>(ET Open, Snort Community, ...)"] --> I["ips_rule_import.py"] --> B
-  M --> S["First 2000 bytes of each packet<br/>also matched after URL decoding"]
+  M --> S["Built-in: regex on the first 2000 bytes of each packet<br/>also matched after URL decoding"]
+  M --> E["Imported rules: snort_rule_engine.py evaluates<br/>ports, direction, content positions, pcre and<br/>HTTP/DNS/TLS buffers as the rule says"]
 ```
 
 ## Built-in signatures (46)
@@ -77,12 +78,28 @@ Then run `python3 check_all.py` to make sure the pattern compiles, and add a pai
 3. This writes `ips_signatures_imported.json`, which is merged with the built-in set from the next start. The count depends on the rules you import and can reach several thousand.
 4. Run `python3 check_all.py` to confirm the imported patterns load.
 
-### Limits of the importer
+### How imported rules are matched
 
-- The conversion is **simplified**. It keeps only `msg`, `content`, `pcre`, `classtype`, `sid` and `reference`, and drops ports, direction, `flow`, `depth` / `offset` / `distance` and similar conditions. Multiple `content` values are chained in order, each within 300 bytes of the last. Expect **more false positives** than the original rules.
-- Rules with neither `content` nor `pcre`, and patterns Python's `re` cannot compile, are skipped.
+Imported rules are no longer turned into a regular expression. **The rule's own conditions are read and evaluated** (`snort_rule_engine.py`). At the end of an import, the importer prints how many rules were read in full and how many only in part.
+
+What is evaluated:
+
+| Kind | Options |
+|---|---|
+| Header | Protocol (`tcp`/`udp`/`http`/`tls`/`dns` and others), source and destination IPs and ports (variables such as `$HOME_NET` and `$HTTP_PORTS`, `!`, `[...]`, ranges), `->` / `<>` |
+| Payload | Multiple `content` (hex `|00 01|`, `!` negation), `nocase`, `offset`, `depth`, `distance`, `within`, `startswith`, `endswith`, `pcre` (`i s m x R` and others) |
+| Buffers | Suricata `http.uri`, `http.header`, `http.method`, `http.host`, `http.user_agent`, `http.cookie`, `http.request_body`, `dns.query`, `tls.sni` and others; Snort 2 modifiers such as `http_uri`; Snort 3 sticky `http_uri;` |
+| Other | `flow:to_server` / `to_client`, `dsize`, `urilen`, `isdataat`, `flowbits:noalert` (these rules never alert on their own, so they are skipped) |
+
+Limits:
+
+- **Matching is per packet.** TCP streams are not reassembled, so a request or response split across packets is not matched.
+- Options that can't be evaluated, such as `flowbits:isset`, `byte_test`, `byte_jump` and `threshold`, are **ignored and the rest of the rule is still evaluated**. Alerts from these rules are marked "some conditions ignored" and list which ones. They may be false positives, so confirm them with an external IDS engine ([external-ids.en.md](external-ids.en.md)).
+- `$EXTERNAL_NET` is treated as "any", so internal-to-internal traffic is still checked. `$HOME_NET` is the private ranges (10/8, 172.16/12, 192.168/16 and similar).
 - Severity comes from `classtype` (for example `trojan-activity` → critical, `attempted-recon` → medium, unknown → medium).
 - `ips_signatures_imported.json` is in `.gitignore`, so **it never reaches the repository**. Import again on each deployment.
-- Only the first 2000 bytes of each packet are matched.
+- Imported rules see the first 64 KB of each packet; built-in signatures see the first 2000 bytes.
+- Speed: about 2 ms per packet with 3,000 test HTTP rules (measured in the development sandbox). Importing tens of thousands of rules makes analysis slow, so import only the categories you need.
+- An `ips_signatures_imported.json` made by the old importer (regex conversion) still works as regexes. Import again to get condition-based matching.
 
 > The README's "1600+" may refer to the count after an import, but the code doesn't confirm it. The built-in set in the repository is 46 signatures.

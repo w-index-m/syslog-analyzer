@@ -135,24 +135,25 @@ flowchart TB
 ```mermaid
 flowchart LR
   subgraph SIG["Signature"]
-    s1["Known attack patterns<br/>SQLi / XSS / Log4Shell / worms<br/>F5, FortiOS, PAN-OS and other device CVEs<br/>46 built in (ips_signatures.json)<br/>+ import Snort/Suricata/ET Open rules"]
+    s1["Known attack patterns<br/>SQLi / XSS / Log4Shell / worms<br/>F5, FortiOS, PAN-OS and other device CVEs<br/>46 built in (ips_signatures.json)<br/>+ import Snort/Suricata/ET Open rules<br/>(ports, direction, content positions and pcre evaluated as written)"]
     s2["YARA rules<br/>mail attachments, carved files"]
   end
   subgraph ANO["Anomaly"]
-    n1["Port scan / SYN flood"]
-    n2["DNS tunneling"]
+    n1["Port scan / SYN flood<br/>FIN, NULL, Xmas / UDP scans<br/>ping and ARP sweeps"]
+    n2["DNS tunneling<br/>(caught even at low volume when names look random)"]
     n3["Exfiltration over ICMP"]
     n4["Vulnerability scanning<br/>(mechanical access to many paths)"]
   end
   subgraph BEH["Behavior"]
     h1["8 lateral-movement techniques<br/>PsExec / WinRM / RDP / VNC / DCOM<br/>SSH / Pass-the-Hash / Lateral Tool Transfer"]
-    h2["C2 beaconing"]
+    h2["C2 beaconing<br/>(tolerates jitter and missed check-ins; UDP too)"]
     h3["Worm-like spreading"]
     h4["Large data exfiltration"]
-    h5["Suspicious outside access<br/>(code-sharing sites, DGA-like domains)"]
+    h5["Suspicious outside access<br/>(code-sharing sites, DGA-like domains,<br/>OAST, tunnel and webhook services)"]
+    h6["TLS metadata anomalies<br/>no SNI, IP address as SNI, known-bad JA3"]
   end
   subgraph CTX["Lookups"]
-    t1["Threat intelligence<br/>abuse.ch / CINS"]
+    t1["Threat intelligence<br/>abuse.ch / CINS<br/>SSLBL JA3 list"]
     t2["GeoIP (watched countries)<br/>ASN and cloud provider"]
   end
   SIG --> RISK
@@ -179,7 +180,9 @@ TLS is **not decrypted**. It works from the outside: SNI, destination, volume an
 | What | Details |
 |---|---|
 | TLS | Sessions with SNI, including TLS on ports other than 443 (3128, 8080 and so on) |
-| TLS fingerprints | JA3 / JA3S / JA4 / JA4S; one JA3 reaching many destinations (likely a scripted client) |
+| TLS fingerprints | JA3 / JA3S / JA4 / JA4S; one JA3 reaching many destinations (likely a scripted client); known-bad JA3 lookup (when the SSLBL list has been fetched, or listed in `tls_indicators.json`) |
+| TLS metadata anomalies | Connections to outside addresses with no SNI, and connections whose SNI is an IP address. A large ClientHello split across packets is not judged, to avoid false alarms |
+| Destination names | OAST (interact.sh, Burp Collaborator and others), tunnels (ngrok, Cloudflare Tunnel and others), webhook catchers and the Telegram Bot API (`tls_indicators.json`, which you can extend) |
 | QUIC / HTTP3 | Derives the Initial keys as in RFC 9001 and reads the SNI |
 | VPN / tunnels | WireGuard / OpenVPN (unapproved VPNs), IPsec ESP flows |
 | Generative-AI services | Recognizes AI service host names; flags Whisper Leak-style exposure (streamed chunk sizes that could leak content) |
@@ -302,7 +305,8 @@ flowchart LR
 
 - **TLS/SSL is not decrypted.** HTTPS URLs and bodies are not visible; detection uses SNI, destination, volume and timing.
 - Detections are **heuristics**. Expect false positives and misses, and check the content yourself.
-- The built-in IPS signatures in `ips_signatures.json` number **46**. Import Snort / Suricata / ET Open rules with `ips_rule_import.py` to add more (see [IPS signatures: what is built in and how to add more](ips-signatures.en.md)).
+- The built-in IPS signatures in `ips_signatures.json` number **46**. Import Snort / Suricata / ET Open rules with `ips_rule_import.py` to add more (see [IPS signatures: what is built in and how to add more](ips-signatures.en.md)). Imported rules are evaluated by their conditions, but per packet: no TCP reassembly and no `flowbits` state.
+- **No known-bad JA3 list is bundled.** The SSLBL JA3 list is used once it has been fetched by the threat-intelligence update (`threat_intel.py`). Legitimate tools can share a JA3, so check the destination too.
 - Industrial-protocol warnings cover **Modbus TCP only** (DNP3 has a port defined but no detection).
 - syslog reception is **UDP only**. Port 514 needs admin rights, so 5140 is the easier choice for trying it out.
 - The syslog queue holds **up to 1000 messages**; while it is full, new ones are dropped and counted.

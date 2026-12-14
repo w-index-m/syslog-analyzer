@@ -10,6 +10,8 @@
                       encode("utf-8") 経由で re.compile できるか
   4. IPS検知テスト  - test_ips_signatures.py で、攻撃らしい要求に当たり
                       普通の要求に当たらないか
+  5. 内蔵検知エンジン - test_detection_engine.py で、ルール条件・振る舞い検知・
+                      TLSの外側の検知が当たり、普通の通信に当たらないか
 
 実行:  python3 check_all.py
 終了コード: 全チェック合格時 0 / いずれか失敗時 1
@@ -129,6 +131,21 @@ def check_ips_detection() -> Result:
     return r
 
 
+def check_detection_engine() -> Result:
+    r = Result("内蔵検知エンジン")
+    t0 = time.time()
+    proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "test_detection_engine.py")],
+        capture_output=True, text=True, cwd=REPO_ROOT,
+    )
+    r.elapsed = time.time() - t0
+    lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
+    r.ok = proc.returncode == 0
+    fails = [ln for ln in lines if "[NG]" in ln or "[FAIL]" in ln]
+    r.detail = "\n".join([lines[-1] if lines else "出力なし"] + [f"  - {ln.strip()}" for ln in fails])
+    return r
+
+
 def print_result(r: Result):
     status = "PASS" if r.ok else "FAIL"
     print(f"[{status}] {r.name:<14} {r.detail.splitlines()[0]:<40} ({r.elapsed:.1f}s)")
@@ -139,7 +156,8 @@ def print_result(r: Result):
 
 def main():
     t0 = time.time()
-    results = [check_syntax(), check_tests(), check_ips_signatures(), check_ips_detection()]
+    results = [check_syntax(), check_tests(), check_ips_signatures(), check_ips_detection(),
+               check_detection_engine()]
     print("=" * 70)
     for r in results:
         print_result(r)

@@ -5109,7 +5109,8 @@ with tab_pcap:
             _ips_alerts = res.get("ips_alerts", [])
             _behavior_items = (res.get("worm_propagation", []) + res.get("beaconing", [])
                                + res.get("suspicious_destinations", []) + res.get("data_exfil", [])
-                               + res.get("lateral_movement_techniques", []))
+                               + res.get("lateral_movement_techniques", [])
+                               + res.get("tls_anomalies", []))
             _anomaly_items = (res.get("scan_patterns", []) + res.get("dns_tunneling", [])
                               + res.get("icmp_exfil", []) + res.get("vuln_scan_detections", []))
             _host_risk = res.get("host_risk", [])
@@ -5259,6 +5260,10 @@ with tab_pcap:
                                 st.caption(f"推奨対応: {_a['recommended_action']}")
                             if _a.get("reference"):
                                 st.caption(f"参考: {_a['reference']}")
+                            if _a.get("partial"):
+                                st.caption("⚠️ 取り込んだルールの一部の条件を読めないため、無視して判定しました"
+                                           f"（{', '.join(_a.get('ignored_conditions', []))}）。"
+                                           "誤検知の可能性があるので、外部IDSエンジンでの確認をおすすめします。")
 
                 # 振る舞い型
                 if _behavior_items:
@@ -5272,6 +5277,12 @@ with tab_pcap:
                     for _sd in res.get("suspicious_destinations", []):
                         _ic = "🔴" if _sd["severity"] == "high" else "🟡"
                         st.markdown(f"- {_ic} **怪しい外部アクセス**: {_sd['detail']}")
+                    _tls_lbl = {"no_sni": "SNIなしのTLS", "ip_sni": "SNIがIPアドレス",
+                                "known_bad_ja3": "既知の悪性TLS指紋(JA3)"}
+                    for _ta in res.get("tls_anomalies", []):
+                        _ic = "🔴" if _ta["severity"] == "high" else "🟡"
+                        _n = f"（{_ta['count']}回）" if _ta.get("count", 1) > 1 else ""
+                        st.markdown(f"- {_ic} **{_tls_lbl.get(_ta['type'], _ta['type'])}**: {_ta['detail']}{_n}")
                     _lm_icon = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "⚪"}
                     for _lm in res.get("lateral_movement_techniques", []):
                         _ic = _lm_icon.get(_lm["severity"], "🔴")
@@ -5283,9 +5294,13 @@ with tab_pcap:
                 # アノマリ型（統計検出）
                 if _anomaly_items:
                     st.markdown("**🟠 アノマリ型検知（統計的異常）**")
+                    _scan_lbl = {"port_scan": "ポートスキャン", "ddos_synflood": "DDoS(SYNフラッド)",
+                                 "stealth_scan": "ステルススキャン(FIN/NULL/Xmas)", "udp_scan": "UDPスキャン",
+                                 "ping_sweep": "pingスイープ", "arp_sweep": "ARPスイープ"}
+                    _scan_ic = {"high": "🔴", "medium": "🟡", "low": "⚪"}
                     for _sp in res.get("scan_patterns", []):
-                        _t = "ポートスキャン" if _sp["type"] == "port_scan" else "DDoS(SYNフラッド)"
-                        st.markdown(f"- 🔴 **{_t}**: {_sp['detail']}")
+                        _t = _scan_lbl.get(_sp["type"], _sp["type"])
+                        st.markdown(f"- {_scan_ic.get(_sp.get('severity', 'high'), '🔴')} **{_t}**: {_sp['detail']}")
                     for _dt in res.get("dns_tunneling", []):
                         st.markdown(f"- 🔴 **DNSトンネリング**: {_dt['detail']}")
                     for _ie in res.get("icmp_exfil", []):
@@ -5695,6 +5710,9 @@ with tab_pcap:
                         st.error(f"🔴 **ポートスキャンを検出**: {_scan['detail']}")
                     elif _scan["type"] == "ddos_synflood":
                         st.error(f"🔴 **DDoS(分散SYNフラッド)を検出**: {_scan['detail']}")
+                    elif _scan["type"] in ("stealth_scan", "udp_scan"):
+                        _lbl = "ステルススキャン(FIN/NULL/Xmas)" if _scan["type"] == "stealth_scan" else "UDPスキャン"
+                        st.error(f"🔴 **{_lbl}を検出**: {_scan['detail']}")
                 # 脆弱性スキャン検知（HTTP層・ポートスキャンとは別軸の検知）
                 _vs_icon = {"critical": "🔴", "high": "🟠", "medium": "🟡"}
                 for _vs in res.get("vuln_scan_detections", []):
