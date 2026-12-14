@@ -284,15 +284,61 @@ def _render_external_ids_section(pcap_bytes, builtin_alerts, pcap_key: str = "",
                 st.caption("🔒 クラウド公開中のゲスト利用では、環境変数 SURICATA_RULES / SNORT_CONFIG / "
                            "SNORT_RULES の設定だけを使います（管理者ログインで変更できます）。")
                 _sur_rules = _snort_cfg = _snort_rules = ""
+        # 無料ルールセット（ET Open / Snort 3 Community）。リポジトリには含めず、必要になったら取得する
+        _rule_kinds = []
+        if _status["suricata"]["path"]:
+            _rule_kinds.append(("et_open", _status["suricata"].get("version", "")))
+        if _status["snort"]["path"] and (_status["snort"].get("major") or 0) >= 3:
+            _rule_kinds.append(("snort3_community", ""))
+        for _kind, _ever in _rule_kinds:
+            _have = external_ids.cached_rules(_kind)
+            _label = external_ids.RULESETS[_kind]["label"]
+            _rc1, _rc2 = st.columns([3, 1])
+            with _rc1:
+                if _have:
+                    st.caption(f"📚 {_label}: {_have.get('rules') or '?'} 件"
+                               f"（{_have['age_hours']:.0f} 時間前に取得）")
+                else:
+                    st.caption(f"📚 {_label}: まだ取得していません（解析ボタンを押すと自動で取得します。24 時間ごとに取り直します）")
+            with _rc2:
+                if st.button("🔄 取得し直す" if _have else "📥 取得", key=f"{key_prefix}_fetch_{_kind}"):
+                    with st.spinner(f"{_label} を取得中..."):
+                        _fr = external_ids.fetch_rules(_kind, _ever, force=bool(_have))
+                    if not _fr["ok"]:
+                        st.error(f"取得できませんでした: {_fr['error']}")
+                    elif _fr["error"]:
+                        st.warning(_fr["error"])
+                    else:
+                        st.success(f"{_label}: {_fr.get('rules') or 0} 件")
+
         _b1, _b2 = st.columns(2)
         with _b1:
             if st.button("▶ Suricata で解析", key=f"{key_prefix}_run_sur",
                          disabled=not _status["suricata"]["path"]):
+                if not (_sur_rules or _os.environ.get("SURICATA_RULES")):
+                    # 未取得なら取得、24 時間たっていれば取り直す（新しければ何もしない）
+                    with st.spinner("ET Open を確認中..."):
+                        _fr = external_ids.fetch_rules("et_open", _status["suricata"].get("version", ""))
+                    if not _fr["ok"]:
+                        st.warning(f"ET Open を取得できなかったため、Suricata の既定のルールで解析します: {_fr['error']}")
+                    elif _fr["error"]:
+                        st.caption(_fr["error"])
                 with st.spinner("Suricata で解析中..."):
-                    _results["suricata"] = external_ids.run_suricata(pcap_bytes, rules_path=_sur_rules or None)
+                    # クラウドでは使えるメモリが少ないので、検知エンジンを省メモリ設定で動かす
+                    _results["suricata"] = external_ids.run_suricata(
+                        pcap_bytes, rules_path=_sur_rules or None,
+                        low_memory=True if _is_cloud_mode() else None)
         with _b2:
             if st.button("▶ Snort で解析", key=f"{key_prefix}_run_snort",
                          disabled=not _status["snort"]["path"]):
+                if ((_status["snort"].get("major") or 0) >= 3
+                        and not (_snort_rules or _os.environ.get("SNORT_RULES"))):
+                    with st.spinner("Snort 3 Community Rules を確認中..."):
+                        _fr = external_ids.fetch_rules("snort3_community")
+                    if not _fr["ok"]:
+                        st.warning(f"Community Rules を取得できなかったため、設定ファイルどおりに解析します: {_fr['error']}")
+                    elif _fr["error"]:
+                        st.caption(_fr["error"])
                 with st.spinner("Snort で解析中..."):
                     _results["snort"] = external_ids.run_snort(pcap_bytes, config_path=_snort_cfg or None,
                                                                rules_path=_snort_rules or None)

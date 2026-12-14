@@ -111,6 +111,30 @@ snort -c /etc/snort/snort.conf -r capture.pcap -l out -k none -A fast -K none
 
 Snort 3's alert_json leaves out `msg` (the rule message) by default. Listing the fields as above makes the table much easier to read.
 
+## Suricata comes installed in the published environments
+
+Suricata is installed in the environments the app runs in, so "▶ Suricata で解析" works out of the box on both Streamlit Cloud and Docker.
+
+| Environment | How | Where rules are kept |
+|---|---|---|
+| Streamlit Community Cloud | `packages.txt` lists `suricata` (installed with apt at deploy time) | `~/.cache/syslog-analyzer/ids-rules` (fetched again if a restart clears it) |
+| Docker / docker-compose | `apt-get install suricata` in the `Dockerfile` | `/data/ids-rules` (kept in the `syslog-data` volume) |
+
+### Rules are fetched when needed
+
+Rules are not in the repository or the image. The first time you press "▶ Suricata で解析", the app downloads ET Open from its publisher (rules.emergingthreats.net) and caches it. After 24 hours it fetches again on the next run; if that fails, it keeps using the previous rules. "📥 取得" / "🔄 取得し直す" in the app fetch them by hand.
+
+- Where Snort 3 is installed, Snort 3 Community Rules (snort.org) are fetched the same way
+- If the download fails (for example on a network with no internet access), Suricata runs with the rules in its own config
+
+### Memory
+
+ET Open has tens of thousands of enabled rules, and Suricata needs several hundred MB to over 1 GB of memory to load them. Streamlit Cloud has limited memory, so the cloud version runs the detection engine in a low-memory setting (`detect.profile=low`, `detect.sgh-mpm-context=single`). Set `SURICATA_LOW_MEMORY=1` to use the same setting elsewhere.
+
+### About Snort
+
+Snort is not installed in the published environments. Debian, which both Streamlit Cloud and the Docker image are based on, has no Snort package, and Snort 3 has to be built from source. To use Snort, install it locally and use "run it here", or import a result file produced elsewhere.
+
 ## Settings for running from the app
 
 The app looks for `suricata` / `snort` on `PATH`. To change the binary or the rules, set environment variables, or use "⚙️ ルールと設定ファイルの場所" in the app.
@@ -118,11 +142,13 @@ The app looks for `suricata` / `snort` on `PATH`. To change the binary or the ru
 | Variable | Meaning | When empty |
 |---|---|---|
 | `SURICATA_BIN` | suricata binary | Search `PATH` |
-| `SURICATA_RULES` | Rule file passed with `-S` (only that file is used) | As set in suricata.yaml |
+| `SURICATA_RULES` | Rule file passed with `-S` (only that file is used) | Fetched ET Open, else as set in suricata.yaml |
 | `SURICATA_CONFIG` | suricata.yaml passed with `-c` | Default location |
 | `SNORT_BIN` | snort binary | Search `PATH` |
 | `SNORT_CONFIG` | snort.lua (Snort 3) / snort.conf (Snort 2) passed with `-c` | `/usr/local/etc/snort/` or `/etc/snort/` |
-| `SNORT_RULES` | Rule file passed with `-R` (Snort 3 only; for Snort 2 use an include in snort.conf) | As set in the config |
+| `SNORT_RULES` | Rule file passed with `-R` (Snort 3 only; for Snort 2 use an include in snort.conf) | Fetched Community Rules, else as set in the config |
+| `IDS_RULES_DIR` | Where fetched rules are kept | `~/.cache/syslog-analyzer/ids-rules` |
+| `SURICATA_LOW_MEMORY` | `1` runs Suricata in the low-memory setting | Low-memory on the cloud version only |
 
 - The pcap is written to a temporary folder for the run and deleted afterwards. A run is stopped after 5 minutes
 - When the app is published on Streamlit Cloud, guests can't change paths in the app; only the environment variables apply
@@ -131,7 +157,7 @@ The app looks for `suricata` / `snort` on `PATH`. To change the binary or the ru
 ## Licensing
 
 - Suricata and Snort are both GPLv2. This app only calls them as external commands and doesn't bundle them
-- No rule sets are included in this repository. Follow the license header in the ET Open rule files, and snort.org's licenses for Snort rules (Community: GPLv2; Registered / Subscriber: Snort Subscriber Rule License). Registered and Subscriber rules can't be redistributed, so don't commit them to a public repository
+- No rule sets are included in this repository or the image. The running app downloads them from the publisher and uses them; it doesn't hand them out to users. Follow the license header in the ET Open rule files, and snort.org's licenses for Snort rules (Community: GPLv2; Registered / Subscriber: Snort Subscriber Rule License). Registered and Subscriber rules can't be redistributed, so don't commit them to a public repository
 
 ## Trying it
 
@@ -142,4 +168,4 @@ python3 test_external_ids.py     # import tests, plus run tests when suricata / 
 suricata -r scen_pcap_showcase.pcap -S samples/external_ids/demo.rules -l out -k none
 ```
 
-Tested with: Suricata 7.0.3 and Snort 2.9.20 (both from Ubuntu 24.04 apt) run against a real pcap. Snort 3 was checked by importing a sample written in its documented alert_json layout only.
+Tested with: Suricata 7.0.3 and Snort 2.9.20 (both from Ubuntu 24.04 apt) run against a real pcap. Suricata also ran as a non-root user with the low-memory setting. Not tested: starting on Streamlit Cloud or from the Docker image, and running with all of ET Open (including its memory use). Snort 3 was checked by importing a sample written in its documented alert_json layout only.

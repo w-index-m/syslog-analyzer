@@ -90,11 +90,68 @@ builtin = [{"src": "192.168.1.110", "dst": "192.168.1.200", "dst_port": 80, "cat
 cmp_ = ei.compare_with_builtin(agg, builtin)
 check((cmp_["both"], cmp_["external_only"], cmp_["builtin_only"]) == (1, 4, 1), "両方・外部のみ・組み込みのみ")
 
+print("ルールセットの取得（ダウンロードは差し替えて試す）")
+import io
+import os
+import tarfile
+import tempfile
+
+
+def _tar(files):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for name, body in files.items():
+            data = body.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+_demo = (SAMPLES / "demo.rules").read_text()
+_tgz = _tar({"rules/emerging-demo.rules": _demo, "rules/classification.config": "x",
+             "rules/emerging-off.rules": "# alert tcp any any -> any any (sid:1;)\n"})
+_tmp_rules = tempfile.mkdtemp(prefix="ids_rules_test_")
+os.environ["IDS_RULES_DIR"] = _tmp_rules
+_calls = []
+_orig_download = ei._download
+
+
+def _fake_download(url, timeout=60):
+    _calls.append(url)
+    if "suricata-7.0.3/" in url:
+        raise OSError("404")
+    return _tgz
+
+
+ei._download = _fake_download
+fr = ei.fetch_rules("et_open", "7.0.3")
+check(fr["ok"] and not fr["cached"] and fr["rules"] == 2, "tar.gz の *.rules をつないで有効なルール 2 件")
+check(len(_calls) == 2 and "suricata-7.0/" in _calls[1], "版の名前で無ければ 7.0 の配布先を試す")
+check(Path(fr["path"]).parent == Path(_tmp_rules), "IDS_RULES_DIR に保存")
+fr2 = ei.fetch_rules("et_open", "7.0.3")
+check(fr2["cached"] and len(_calls) == 2, "24 時間以内はダウンロードしない")
+
+
+def _fail(url, timeout=60):
+    raise OSError("network down")
+
+
+ei._download = _fail
+fr3 = ei.fetch_rules("et_open", "7.0.3", force=True)
+check(fr3["ok"] and fr3["cached"] and "前回のルール" in fr3["error"], "取得に失敗しても前回のルールを使う")
+fr4 = ei.fetch_rules("snort3_community")
+check(not fr4["ok"] and "network down" in fr4["error"], "キャッシュも無ければ失敗を返す")
+ei._download = _orig_download
+
 st = ei.engine_status()
 if st["suricata"]["path"]:
     print(f"Suricata {st['suricata']['version']} を実行")
     rr = ei.run_suricata(PCAP.read_bytes(), rules_path=str(SAMPLES / "demo.rules"))
     check(rr["ok"] and rr["engines"].get("Suricata") == 5, "demo.rules で 5 件検知")
+    rc = ei.run_suricata(PCAP.read_bytes(), low_memory=True)
+    check(rc["ok"] and rc["engines"].get("Suricata") == 5 and "-S" in rc["command"]
+          and "detect.profile=low" in rc["command"], "取得済みルールを自動で使い、省メモリ設定で動く")
     bad = ei.run_suricata(PCAP.read_bytes(), rules_path=str(SAMPLES / "nope.rules"))
     check(not bad["ok"] and "見つかりません" in bad["error"], "無いルールファイルはエラー")
 else:
