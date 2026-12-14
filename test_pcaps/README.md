@@ -63,10 +63,19 @@ Suricata 7.0.3・Snort 2.9.20（Ubuntu の公式パッケージ）で実行。�
 - 内蔵エンジンは content も pcre も無いルール（flags・itype・IP だけのもの）を取り込めない。
   スキャンや SYN フラッドは振る舞い検知（`scan_patterns`）では当たる。
   Header-only rules (flags/itype/IP only) cannot be imported; behaviour detection still covers scans.
-- 付属の `sample_snort.rules` の sid 1000001（content "UNION" と "SELECT"）は、普通の URL
-  `/news/european-union-select-committee-report` でも Suricata で当たる（内蔵シグネチャ WEB-SQLI-1 は当たらない）。
-  The bundled sample rule sid 1000001 fires on a benign URL in Suricata.
-- 既知の悪性 JA3 は、テストで指紋を一時的に登録して確かめた。実際の一覧（SSLBL）はこの環境から取得できず未確認。
-  Known-bad JA3 was tested with a temporarily registered fingerprint; the SSLBL list itself was not fetched.
-- ET Open などの公開ルールセットはこの環境から取得できず、`test.rules` だけで確かめた。
-  Public rulesets (ET Open) were not tested; only `test.rules`.
+- 付属の `sample_snort.rules` も「追加ルール」として毎回読む。普通の通信の pcap で 1 本でも当たれば失敗にする
+  （sid 1000001 は普通の URL `/news/european-union-select-committee-report` で当たっていたので、
+  UNION と SELECT の間が空白・`%20`・`+`・`/**/` のときだけ当たるように直した）。
+  `sample_snort.rules` is always loaded as extra rules; any hit on a benign pcap fails the check
+  (sid 1000001 used to fire on a benign URL and was tightened).
+- 公開ルール ET Open と SSLBL の JA3 一覧は、この作業環境からは取得できない。
+  GitHub Actions（`.github/workflows/test-pcaps.yml`）で取ってきて、同じ pcap で確かめる。
+  結果は Actions の Summary に表として出る。
+  ET Open and the SSLBL JA3 list are downloaded and checked in GitHub Actions (`test-pcaps.yml`).
+- 内蔵エンジンは、読めない条件があるルールも「一部の条件を無視して照合（partial）」として当てる。
+  追加ルールのこの当たりは、普通の通信で出ても失敗に数えず、ルール名と無視した条件をログに出す。
+  Built-in partial matches (rules with ignored conditions) on benign pcaps are listed but not counted as failures.
+
+```bash
+python3 check_test_pcaps.py --extra-rules emerging-all.rules --ja3-list ja3_fingerprints.csv
+```

@@ -131,7 +131,9 @@ class Flow:
         return self
 
 
-def http_req(method, path, host, ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64)", headers=(), body=b""):
+def http_req(method, path, host,
+             ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+             headers=(), body=b""):
     lines = [f"{method} {path} HTTP/1.1", f"Host: {host}", f"User-Agent: {ua}", "Accept: */*"]
     lines += list(headers)
     if body:
