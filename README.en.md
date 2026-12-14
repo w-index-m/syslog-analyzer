@@ -21,7 +21,7 @@ No real hardware? Try every feature instantly with the built-in **Demo Simulator
 >
 > 🧪 **To show Suricata or Snort alerts for a pcap in this app, see [docs/external-ids.en.md](docs/external-ids.en.md)**
 >
-> 🗺️ **Diagrams of what packet captures and received syslog can do: [docs/pcap-syslog-capabilities.en.md](docs/pcap-syslog-capabilities.en.md)** (slides: [English](docs/slides/pcap-syslog-capabilities.en.pptx) / [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx))
+> 🗺️ **Diagrams of what packet captures and received syslog can do: [docs/pcap-syslog-capabilities.en.md](docs/pcap-syslog-capabilities.en.md)** (slides: [English](docs/slides/pcap-syslog-capabilities.en.pptx) / [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx); explainer video, Japanese narration: [how pcap analysis works](docs/videos/pcap-analysis-explainer.mp4))
 
 If you find this useful, a ⭐ **Star** would be greatly appreciated.
 
