@@ -2,7 +2,7 @@
 
 🌐 [English version](pcap-syslog-capabilities.en.md) / 日本語（このページ）
 📊 スライド版: [日本語](slides/pcap-syslog-capabilities.ja.pptx) / [English](slides/pcap-syslog-capabilities.en.pptx)
-🎬 解説動画: [pcap 解析のしくみ（仮想パケットで見る検知の流れ、2 分 41 秒）](videos/pcap-analysis-explainer.mp4)（[説明](videos/README.md)）
+🎬 解説動画: [pcap 解析のしくみ（仮想パケットで見る検知の流れ、2 分 42 秒）](videos/pcap-analysis-explainer.mp4)（[説明](videos/README.md)）
 
 > 🎄 この記事は、2026 年のクリスマス・アドベントカレンダー向けに書きました。パケットと syslog から何が見えるのかを 1 枚の地図にしたので、年末の調べものや CTF のお供にどうぞ。
 
