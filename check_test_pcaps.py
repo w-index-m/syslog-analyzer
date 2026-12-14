@@ -112,9 +112,14 @@ def run_builtin(extra_paths=(), ja3_list=None):
                         extra.append(f"ips:{e['sig_id']}")
                 elif k not in expected_keys:
                     extra.append(f"{k}:{e.get('type') or e.get('domain') or e.get('src') or e.get('client') or ''}")
-        hit = {int(a["sig_id"].rsplit("-", 1)[1]) for a in res["ips_alerts"] if a["sig_id"].startswith("IMPORT-SID-")}
+        imp = [a for a in res["ips_alerts"] if a["sig_id"].startswith("IMPORT-SID-")]
+        hit = {int(a["sig_id"].rsplit("-", 1)[1]) for a in imp}
+        # 一部の条件を無視して照合したルール（partial）は、内蔵エンジンが「誤検知の見込みあり」と
+        # 印を付けて出すもの。追加ルールでは別に数え、普通の通信で当たっても失敗にはしない
+        partial = {int(a["sig_id"].rsplit("-", 1)[1]): a.get("ignored_conditions", []) for a in imp if a.get("partial")}
         out[name] = {"missed": missed, "extra": sorted(set(extra)), "rule_sids": sorted(hit & imported),
-                     "extra_rule_sids": sorted(hit & extra_imported)}
+                     "extra_rule_sids": sorted((hit & extra_imported) - set(partial)),
+                     "extra_partial": {k: v for k, v in partial.items() if k in extra_imported}}
     return out, imported, extra_imported
 
 
@@ -237,6 +242,7 @@ def main() -> int:
 
     fails = 0
     rows = []
+    partial_benign = {}
     for name, ja, en, _b, expect, sids in scenarios.SCENARIOS:
         b = builtin[name]
         atk = name.startswith("attack")
@@ -264,6 +270,11 @@ def main() -> int:
         x_b = set(b.get("extra_rule_sids", []))
         x_s = set(((ext["suricata"] or {}).get(name) or {}).get("sids", [])) - test_sids
         v_x = _extra_verdict(x_b, x_s, atk)
+        xp = b.get("extra_partial") or {}
+        if xp:
+            note = (note + " / " if note else "") + "builtin partial: " + ",".join(map(str, sorted(xp)))
+            if not atk:
+                partial_benign.update(xp)
         for v in (v_b, v_r, v_s, v_n):
             if v not in ("OK", "-", "N/A"):
                 fails += 1
@@ -281,11 +292,17 @@ def main() -> int:
     # 普通の通信で当たった追加ルールは、どのルールか分かるように msg を出す
     fp_sids = sorted({int(x) for r in rows if not r[0].startswith("attack") and r[7].startswith("FP")
                       for x in re.findall(r"\d{4,}", r[7])})
-    if fp_sids:
+    if fp_sids or partial_benign:
         msgs = _rule_msgs(extra_paths)
+    if fp_sids:
         print("普通の通信で当たった追加ルール / extra rules that fired on benign pcaps:")
         for sid in fp_sids:
             print(f"  {sid}: {msgs.get(sid, '?')}")
+    if partial_benign:
+        print("普通の通信で、内蔵エンジンが一部の条件を無視して当てたルール（失敗には数えない）"
+              " / partial built-in matches on benign pcaps (not counted):")
+        for sid, ign in sorted(partial_benign.items()):
+            print(f"  {sid}: {msgs.get(sid, '?')}  ignored: {', '.join(ign)}")
     print("外れ: " + str(fails) if fails else "すべて期待どおり")
 
     if args.markdown:

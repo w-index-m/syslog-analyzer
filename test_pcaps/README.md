@@ -72,6 +72,9 @@ Suricata 7.0.3・Snort 2.9.20（Ubuntu の公式パッケージ）で実行。�
   GitHub Actions（`.github/workflows/test-pcaps.yml`）で取ってきて、同じ pcap で確かめる。
   結果は Actions の Summary に表として出る。
   ET Open and the SSLBL JA3 list are downloaded and checked in GitHub Actions (`test-pcaps.yml`).
+- 内蔵エンジンは、読めない条件があるルールも「一部の条件を無視して照合（partial）」として当てる。
+  追加ルールのこの当たりは、普通の通信で出ても失敗に数えず、ルール名と無視した条件をログに出す。
+  Built-in partial matches (rules with ignored conditions) on benign pcaps are listed but not counted as failures.
 
 ```bash
 python3 check_test_pcaps.py --extra-rules emerging-all.rules --ja3-list ja3_fingerprints.csv
