@@ -3,9 +3,12 @@
 🌐 [English version](pcap-syslog-capabilities.en.md) / 日本語（このページ）
 📊 スライド版: [日本語](slides/pcap-syslog-capabilities.ja.pptx) / [English](slides/pcap-syslog-capabilities.en.pptx)
 
+> 🎄 この記事は、2026 年のクリスマス・アドベントカレンダー向けに書きました。パケットと syslog から何が見えるのかを 1 枚の地図にしたので、年末の調べものや CTF のお供にどうぞ。
+
 このページは、このリポジトリのコード（主に `pcap_analyzer.py`・`syslog_server.py`・`parsers/`・`analyzer.py`・`app.py`）を読んで、
 **pcap を渡すと何が分かるか** と **syslog を受信すると何ができるか** を図にまとめたものです。
 コードに実装があるものだけを書いています（2026-12 時点の `main`）。
+2026-12-14 の更新で、**Suricata / Snort との連携**（3章の⑦）と、**テスト用 pcap による検知の確認**（[6章](#6-検知をテスト-pcap-で確かめる)）を追加しました。
 
 ---
 
@@ -25,6 +28,7 @@ flowchart LR
   subgraph ENG["解析エンジン"]
     PA["pcap_analyzer.py<br/>（dpkt で約20種のプロトコルを解析）"]
     PR["parsers/<br/>（11ベンダー自動判別）"]
+    EX["external_ids.py<br/>（Suricata / Snort を呼ぶ・結果を取り込む）"]
     AI["analyzer.py<br/>（Claude / Gemini / Groq / Ollama）"]
     DB[("SQLite<br/>syslog.db")]
   end
@@ -37,6 +41,8 @@ flowchart LR
   end
 
   P1 --> PA
+  P1 --> EX
+  EX -- "組み込み検知と並べる" --> O1
   P2 --> PA
   P3 --> PA
   PA -- "検知を syslog で送る" --> S1
@@ -86,6 +92,7 @@ flowchart LR
   PCAP --> M["④ 暗号化通信のメタデータ・特殊な通信"]
   PCAP --> F["⑤ CTF / フォレンジック"]
   PCAP --> X["⑥ AI 診断・外部ツール連携"]
+  PCAP --> E["⑦ Suricata / Snort と並べて見る"]
 ```
 
 ### ① 通信の全体像
@@ -214,7 +221,42 @@ flowchart LR
 | 💬 AI チャット | 解析結果について自然言語で質問 | LLM の設定が必要 |
 | 🦈 tshark 深掘り | Wireshark Expert Info・プロトコル階層 | tshark が入っている環境のみ |
 | 🦈 llmshark | 平文の LLM ストリーミングの TTFT / トークン間遅延 | `pip install llmshark` した環境のみ |
+| 🧪 Suricata / Snort | 同じ pcap を外部 IDS にかけ、組み込みの検知と並べる（3章の⑦） | Suricata か Snort が入っている環境 |
 | 🧩 MCP サーバー | `analyze_pcap` / メールのフィッシング検査 / ATT&CK レイヤー / grep / 会話 / トップトーカーをツールとして公開 | `pip install mcp` |
+
+### ⑦ Suricata / Snort と並べて見る
+
+パケット解析タブの **🧪 外部IDSエンジン（Suricata / Snort）** で、読み込んだ pcap を Suricata や Snort にかけて、組み込みの検知と並べて比べられます（`external_ids.py`）。
+
+```mermaid
+flowchart LR
+  P(["読み込んだ pcap"]) --> B["組み込みの検知<br/>（pcap_analyzer.py）"]
+  P --> R{"外部 IDS"}
+  R -->|"その場で実行"| SU["Suricata / Snort<br/>（5 分で打ち切り）"]
+  R -->|"結果ファイルを取り込む"| F["eve.json / alert_json / fast.log<br/>（行ごとに形式を自動判別）"]
+  RU["ルール<br/>ET Open / Snort 3 Community<br/>初回に取得・24 時間キャッシュ"] --> SU
+  SU --> C["⚖️ 通信（フロー）ごとに比べる"]
+  F --> C
+  B --> C
+  C --> O1["両方で検知"]
+  C --> O2["外部のみ"]
+  C --> O3["組み込みのみ"]
+```
+
+| 見られるもの | 内容 |
+|---|---|
+| アラート一覧 | 外部 IDS の検知を時刻・送信元・宛先・ルール名で一覧。ルールごとの件数も出る |
+| 重大度 | ルールの priority から決める（1=高、2=中、3 以上=低）。管理者権限の奪取・トロイの木馬・コード実行の分類は「重大」 |
+| 突き合わせ | 同じ通信を「両方で検知」「外部のみ」「組み込みのみ」に分けて、見逃しや誤検知の候補を探す |
+
+| 動かす場所 | Suricata | Snort |
+|---|---|---|
+| クラウド版（Streamlit Cloud） | ✅（`packages.txt` で導入、メモリを抑えた設定で動く） | ✗（結果ファイルの取り込みだけ） |
+| Docker | ✅ | ✅ Snort 3 をソースからビルドしてイメージに入れる（`--target app-base` で Snort なしも可） |
+| ローカル | 自分で入れれば使える | 自分で入れれば使える |
+
+- ルール（ET Open・Snort 3 Community Rules）は**リポジトリに入れず**、最初に使うときに取得します。取得に失敗したら前回の分を使います。画面の 📥 取得 / 🔄 取得し直す ボタンでも取得できます。
+- 組み込みのルールエンジンも強化しました。取り込んだルールはポート・IP・向き・content の位置・pcre・`http.uri` / `dns.query` / `tls.sni` を条件どおりに照合し、読めない条件（`byte_test`・`flowbits:isset` など）は無視して「一部の条件を無視」と表示します。
 
 ---
 
@@ -301,7 +343,39 @@ flowchart LR
 
 ---
 
-## 6. 注意点・制約
+## 6. 検知をテスト pcap で確かめる
+
+`test_pcaps/` に、攻撃 35 本・普通の通信 6 本の**テスト用 pcap 41 本**があります（`scenarios.py` で作り直せる）。
+攻撃は検知されること、普通の通信は検知されないことを、4 つの方法で確かめます。
+
+```mermaid
+flowchart LR
+  T[("テスト pcap 41 本<br/>攻撃 35・普通の通信 6")] --> A["syslog-analyzer<br/>（組み込みの検知すべて）"]
+  T --> B["組み込みのルールエンジン<br/>（test.rules を取り込み）"]
+  T --> C["Suricata 7"]
+  T --> D["Snort 2"]
+  A --> R["check_test_pcaps.py<br/>結果を表にする（RESULTS.md）"]
+  B --> R
+  C --> R
+  D --> R
+  GH["GitHub Actions<br/>test-pcaps.yml"] -.->|"PR ごとに実行<br/>ET Open・SSLBL JA3 も取得"| R
+```
+
+| 確かめ方 | 結果（2026-12-14） |
+|---|---|
+| syslog-analyzer（組み込みの検知） | **41 / 41**（直す前は 39 / 41） |
+| 組み込みのルールエンジン | テスト用ルールのある 24 本のうち 17 本が一致。7 本は IP ヘッダーだけのルールで対象外。普通の通信 6 本は誤検知なし |
+| Suricata 7.0.3 | テスト用ルールのある攻撃 24 本はすべて検知、普通の通信 6 本は誤検知なし |
+| Snort 2.9.20 | 同上 |
+
+- ビーコン・UDP スキャン・ICMP での持ち出し・大容量の持ち出し・TLS の外形の異常など 11 本は、ルールでは書けない**振る舞いの検知**なので、syslog-analyzer だけで確かめています。
+- このテストで見つかった 2 つの誤り（Windows の ping の埋め草を ICMP での持ち出しと判定していた、TLS 用ポートの平文を見ていなかった）は直しました。
+- `check_all.py` の 6 番目の手順としても動きます（`--no-external` で Suricata / Snort を使わない）。
+- GitHub Actions（`test-pcaps.yml`）は PR ごとと手動で動き、Suricata と Snort を入れ、ET Open と SSLBL の JA3 一覧を取得して全 pcap を確かめ、結果の表を出します。
+
+---
+
+## 7. 注意点・制約
 
 - **TLS/SSL は復号しません。** HTTPS の URL や本文は見られず、SNI・宛先・量・タイミングからの検知です。
 - 検知は**ヒューリスティック**です。誤検知・見逃しがあるので、内容は目で確認してください。
@@ -311,6 +385,11 @@ flowchart LR
 - syslog の受信は **UDP のみ**です。ポート 514 は管理者権限が必要なので、試すときは 5140 がおすすめです。
 - syslog の受信キューは **最大 1000 件**で、満杯の間は破棄して件数だけ数えます。
 - **Slack 通知は SNMP の閾値アラートから送られます。** syslog を受信しただけでは Slack に送りません。
+- Suricata / Snort を使うルール（ET Open・Snort 3 Community）と SSLBL の JA3 一覧は**リポジトリに入っていません**。使うときに取得します。
+- 組み込みのルールエンジンは ET Open の `flowbits` を読めません。そのため ET Open を取り込むと、2 つのルールが条件の一部だけで普通の Web 通信にも一致します（「一部の条件を無視」と表示され、テストでは失敗に数えません）。Suricata ではこの問題は起きません。
+- **Docker イメージの Snort 3 のビルドは、まだ一度も実行して確かめていません。** 動かないときは `--target app-base` で Snort なしのイメージを作れます。
 - tshark・llmshark・MCP は、それぞれ別途インストールした環境でだけ動きます。クラウド版（Streamlit Cloud）では syslog / SNMP の受信はできず、ローカル起動が必要です。
 
 > このページはコードを読んで作成しました。図に書いた機能をこのページのために実行して確かめたわけではありません。
+
+🎄 メリークリスマス！ 良い年末をお過ごしください。
