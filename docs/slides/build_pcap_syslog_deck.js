@@ -1,0 +1,361 @@
+// pcap / syslog でできることの図解スライド（日本語・英語）を生成する。
+//   npm i pptxgenjs react react-dom react-icons sharp
+//   node docs/slides/build_pcap_syslog_deck.js ja docs/slides/pcap-syslog-capabilities.ja.pptx
+//   node docs/slides/build_pcap_syslog_deck.js en docs/slides/pcap-syslog-capabilities.en.pptx
+// 内容は docs/pcap-syslog-capabilities.{ja,en}.md と同じ（コードを読んで作成）。
+const pptxgen = require("pptxgenjs");
+const React = require("react");
+const ReactDOMServer = require("react-dom/server");
+const sharp = require("sharp");
+const fa = require("react-icons/fa");
+
+const LANG = process.argv[2] === "en" ? "en" : "ja";
+const OUT = process.argv[3] || `pcap-syslog-capabilities.${LANG}.pptx`;
+
+const COL = {
+  ink: "16202A", deep: "0E3B43", paper: "FFFFFF", mist: "EEF4F4",
+  amber: "F2A541", teal: "1F8A7E", red: "C8433F", blue: "2F6690",
+  gray: "5F6B7A", mint: "BFE6DF", line: "9AAFB2", sand: "FCEBD2", rose: "F6D9D8", sky: "D7E6F2",
+};
+const THEME = {
+  name: "Packets and Syslog",
+  headFontFace: LANG === "ja" ? "メイリオ" : "Calibri",
+  bodyFontFace: LANG === "ja" ? "メイリオ" : "Calibri",
+  colors: {
+    dk1: COL.ink, lt1: COL.paper, dk2: COL.deep, lt2: COL.mist,
+    accent1: COL.amber, accent2: COL.teal, accent3: COL.red,
+    accent4: COL.blue, accent5: COL.gray, accent6: COL.mint,
+    hlink: COL.teal, folHlink: COL.gray,
+  },
+};
+
+const T = {
+  ja: {
+    deckTitle: "パケットキャプチャと syslog 受信でできること",
+    coverTitle: "パケットキャプチャと\nsyslog 受信でできること",
+    sub: "syslog-analyzer（NetScore AI）の機能を図解",
+    date: "2026年12月 ・ コードを読んで作成",
+    foot: "syslog-analyzer ・ pcap と syslog でできること",
+    s2: "全体像：pcap と syslog、2つの入り口",
+    in: "入力", eng: "解析エンジン", out: "見られるもの",
+    inputs: ["pcap / pcapng（zip・gz も可）", "機器 flash から SSH/SCP", "ライブキャプチャ（realtime_ids.py）", "syslog（UDP 514 / 5140）", "SNMP Trap ・ REST API ・ show log"],
+    engines: ["pcap_analyzer.py\n約20種のプロトコルを解析", "parsers/\n11ベンダーを自動判別", "analyzer.py（LLM・任意）\nClaude / Gemini / Groq / Ollama"],
+    outputs: ["📦 パケット解析タブ", "📋 ログビューア", "🤖 AI 診断・💬 AI チャット", "ATT&CK Navigator ・ CSV"],
+    s2note: "pcap 側と syslog 側は単独でも使え、3か所でつながる（ライブ IDS → syslog、pcap 内の syslog、ICMP Redirect の統合診断）",
+    s3: "pcap の取り込み方は5通り、解析エンジンは1つ",
+    ways: [["FaFileUpload", "アップロード", ".pcap/.pcapng/.cap、zip・gz は自動解凍"], ["FaServer", "機器から直接取得", "flash の pcap を一覧 → SSH/SCP"], ["FaPlayCircle", "デモシミュレーター", "CTF 練習問題などのシナリオ"], ["FaPlug", "MCP サーバー", "Claude Desktop からローカル pcap"], ["FaSatelliteDish", "realtime_ids.py", "N 秒ごとにライブキャプチャ"]],
+    engineBox: "analyze_pcap()\n＋ 無線\n＋ TCP ストリーム\n＋ メール添付検査",
+    outsTitle: "結果の行き先",
+    outs3: ["Streamlit の 📦 パケット解析タブ", "MCP ツールの JSON 応答", "新しい検知だけ syslog 送信（既定30秒・重複なし）"],
+    s3note: "どの経路でも同じ pcap_analyzer.py を使うので、検知内容は一致する",
+    s4: "pcap からできることは6分類",
+    cats: [["FaChartBar", "① 通信の全体像", "時系列・フロー・会話・トップトーカー・フィルター・grep"], ["FaTools", "② 障害の切り分け", "TCP・ICMP Redirect・ARP・OSPF・DNS・DHCP・TLS・IPsec・VoIP"], ["FaShieldAlt", "③ セキュリティ検知", "シグネチャ・アノマリ・振る舞い・脅威インテリジェンス・リスクスコア"], ["FaLock", "④ 暗号化通信のメタデータ", "SNI・JA3/JA4・QUIC・VPN・生成AI宛・無線・Modbus"], ["FaFlag", "⑤ CTF / フォレンジック", "ストリーム再構成・ファイル抽出・画像・多段デコード"], ["FaRobot", "⑥ AI 診断・外部連携", "AI 診断・チャット・tshark・llmshark・MCP"]],
+    s5: "② ネットワーク障害の切り分け",
+    layers: [["L2 / L3", ["ARP：同じ IP の MAC が変わる", "ICMP Redirect：件/分・ルーター別", "IP フラグメント・RIP", "OSPF Hello 不一致（エリア/タイマー/認証）"]], ["TCP", ["RST 多発・再送多発", "SYN に応答なし（接続失敗）", "ゼロウィンドウ", "原因の切り分け：受信側の逼迫 vs 経路の輻輳"]], ["サービス", ["DNS：NXDOMAIN・SERVFAIL・遅延", "DHCP：NAK・DECLINE・無応答", "HTTP 4xx/5xx ・ TLS Alert・古い TLS", "SSH・IPsec の鍵交換 ・ VoIP の MOS"]]],
+    s5note: "OSPF・IPsec の不一致には、解決方法と確認コマンド（Cisco / Junos）が付く",
+    s6: "③ セキュリティ検知は「重なり」でリスクを数値化",
+    sec: [["シグネチャ型", "既知攻撃パターン（組み込み46件、機器の脆弱性含む＋Snort/ET 取り込み）・YARA"], ["アノマリ型", "ポートスキャン・SYN フラッド・DNS トンネリング・ICMP 持ち出し・脆弱性スキャン"], ["振る舞い型", "横展開8手口・C2 ビーコニング・ワーム的拡散・大容量持ち出し"], ["照合", "脅威インテリジェンス（abuse.ch / CINS）・GeoIP・ASN/クラウド判定"]],
+    risk: "ホスト別リスクスコア 0–100",
+    nav: "MITRE ATT&CK Navigator\nレイヤー JSON",
+    s6note: "ほかに Web 診断らしい動き（401/403 多発・珍しい HTTP メソッド）と、メールのフィッシング（添付・ヘッダー・リンク）も検査",
+    s7: "④ 暗号化通信は復号せず、外形から見る",
+    meta: [["FaKey", "TLS", "SNI 付きセッション。443 以外のポートの TLS も検出"], ["FaFingerprint", "フィンガープリント", "JA3 / JA3S / JA4 / JA4S、同じ JA3 で多数の宛先"], ["FaBolt", "QUIC / HTTP3", "RFC 9001 の手順で Initial 鍵を導出し SNI を取得"], ["FaRoute", "VPN / トンネル", "WireGuard・OpenVPN・IPsec の ESP フロー"], ["FaRobot", "生成 AI サービス宛", "AI サービス識別と Whisper Leak 型の露出検知"], ["FaWifi", "無線・産業用", "802.11 の SSID・deauth・EAPOL・PMKID、Modbus 書込"]],
+    s8: "⑤ CTF・フォレンジック：パケットからフラグへ",
+    ctf: ["パケット", "TCP ストリーム\n再構成", "ファイル\nカービング", "画像フォレンジック\n末尾追記・ポリグロット\nEXIF・LSB"],
+    ctf2: [["flag{...} / Base64 の検出", "全パケットから候補を拾い、Base64 は自動デコード"], ["多段エンコードの自動デコード", "Base64・Hex・URL・gzip・zlib・ROT13 を数段"], ["プロトコル不明の通信", "id / session の語を検出し、同じ ID 値の使い回しを突き合わせ"]],
+    s9: "⑥ AI 診断と外部ツール連携",
+    aiHead: ["機能", "内容", "条件"],
+    ai: [["🤖 AI 診断", "全検知を横断した総合レポート", "LLM の設定"], ["🕵️ エージェント診断", "LLM が ID 突き合わせを自分で深掘り", "Claude 設定時"], ["🔬 複数モデル比較", "ローカルの複数モデルで診断を並べる", "Ollama に2モデル以上"], ["💬 AI チャット", "解析結果に自然言語で質問", "LLM の設定"], ["🦈 tshark / llmshark", "Expert Info・プロトコル階層 / TTFT・トークン間遅延", "別途インストール"], ["🧩 MCP サーバー", "解析・フィッシング検査・grep などをツール化", "pip install mcp"]],
+    s10: "syslog 受信：受けて、判別して、保存する",
+    pipe: [["FaNetworkWired", "機器", "Cisco・FortiGate\nPalo Alto・Si-R など"], ["FaInbox", "UDP で受信", "514 / 5140\nsyslog_server.py"], ["FaTags", "ベンダー判別", "11種のパーサー\n重要度・タグ付け"], ["FaLayerGroup", "キュー", "最大1000件\n満杯時は破棄して計数"], ["FaBrain", "AI 解析", "任意・DLP でマスク\nLLM-as-a-Judge"], ["FaDatabase", "SQLite", "ログビューアへ"]],
+    s10note: "LLM は Claude → Gemini → Groq → Ollama の順に自動で切り替え、全部だめならルールベースの説明。SNMP Trap も同じ流れ",
+    vendorsLbl: "自動判別の順：",
+    vendors: "NX-OS → IOS/IOS-XE → IPCOM → SR-S → Si-R → FortiGate → Palo Alto → F5 → APRESIA → Windows → RHEL → 汎用",
+    s11: "syslog 受信後に見られるもの",
+    views: [["FaList", "ログ一覧・検索", "フィルター、5秒ごとの自動更新"], ["FaUserSecret", "不正アクセス検知", "同じ攻撃元からの認証失敗の集中、失敗直後の成功＝突破の疑い（直近1時間）"], ["FaCrosshairs", "攻撃サマリー", "FortiGate / Palo Alto の UTM・IPS ログをカテゴリ別に集計、未遮断も"], ["FaLayerGroup", "一括 AI 分析", "フィルター中の最大200件をまとめて診断（Splunk 風）"], ["FaSearch", "1件ずつの AI 解析", "何が起きたか・影響・推奨対応"], ["FaHeartbeat", "ヘルス診断・照合", "直近 syslog を SNMP 値と一緒に LLM へ、ICMP Redirect の照合"]],
+    s11note: "show log の貼り付けは各行を「バグ疑い / 運用・設定 / 情報」に分類。REST API（POST /api/logs）からも投入できる",
+    s12: "pcap と syslog がつながる3か所",
+    lanes: [["① ライブ IDS → syslog", ["realtime_ids.py\nN 秒ごとに取得", "analyze_pcap()", "新しい検知だけ\nIDS-LATERAL など", "syslog で送信\nログビューアで受信"]], ["② pcap の中の syslog", ["pcap 内の\nsyslog パケット", "parsers/ で\nベンダー別に解析"]], ["③ ICMP Redirect 統合診断", ["pcap の件数", "syslog のタグ", "SNMP カウンタ", "統合 AI 診断"]]],
+    s13: "注意点と制約",
+    cav: ["TLS/SSL は復号しない（SNI・宛先・量・タイミングから検知）", "検知はヒューリスティック。誤検知・見逃しがあるので目で確認する", "組み込み IPS シグネチャは46件。Snort / ET Open を取り込むと増やせる", "産業用プロトコルの警告は Modbus TCP のみ（DNP3 は未対応）", "syslog は UDP のみ。試すならポート5140、キューは最大1000件", "Slack 通知は SNMP の閾値アラートから。syslog 受信だけでは送らない", "クラウド版では syslog / SNMP を受信できない。ローカル起動が必要"],
+    note: "コードを読んで作成。図の機能はこの資料のために実行して確かめていない",
+  },
+  en: {
+    deckTitle: "What packet captures and received syslog can do",
+    coverTitle: "What packet captures and\nreceived syslog can do",
+    sub: "syslog-analyzer (NetScore AI), illustrated",
+    date: "December 2026 · written from the code",
+    foot: "syslog-analyzer · pcap and syslog capabilities",
+    s2: "Big picture: two ways in, pcap and syslog",
+    in: "Inputs", eng: "Engines", out: "What you see",
+    inputs: ["pcap / pcapng (zip, gz too)", "From device flash over SSH/SCP", "Live capture (realtime_ids.py)", "syslog (UDP 514 / 5140)", "SNMP Trap · REST API · show log"],
+    engines: ["pcap_analyzer.py\nabout 20 protocols", "parsers/\n11 vendors auto-detected", "analyzer.py (LLM, optional)\nClaude / Gemini / Groq / Ollama"],
+    outputs: ["📦 Packet analysis tab", "📋 Log viewer", "🤖 AI diagnosis · 💬 AI chat", "ATT&CK Navigator · CSV"],
+    s2note: "Each side works alone, and they meet in three places: live IDS → syslog, syslog inside a pcap, combined ICMP Redirect diagnosis",
+    s3: "Five ways to load a pcap, one engine",
+    ways: [["FaFileUpload", "Upload", ".pcap/.pcapng/.cap; zip and gz unpacked"], ["FaServer", "Pull from a device", "List pcaps on flash → SSH/SCP"], ["FaPlayCircle", "Demo simulator", "Scenarios such as the CTF set"], ["FaPlug", "MCP server", "Local pcap from Claude Desktop"], ["FaSatelliteDish", "realtime_ids.py", "Live capture every N seconds"]],
+    engineBox: "analyze_pcap()\n+ wireless, TCP streams\n+ mail attachment scan",
+    outsTitle: "Where results go",
+    outs3: ["📦 Packet analysis tab in Streamlit", "JSON replies from MCP tools", "Only new detections as syslog (30 s default, no repeats)"],
+    s3note: "Every path uses the same pcap_analyzer.py, so the detections match",
+    s4: "Six things a pcap can tell you",
+    cats: [["FaChartBar", "① Traffic overview", "Timeline, flows, conversations, top talkers, filter, grep"], ["FaTools", "② Troubleshooting", "TCP, ICMP Redirect, ARP, OSPF, DNS, DHCP, TLS, IPsec, VoIP"], ["FaShieldAlt", "③ Security detection", "Signature, anomaly, behavior, threat intel, risk score"], ["FaLock", "④ Encrypted-traffic metadata", "SNI, JA3/JA4, QUIC, VPN, AI services, wireless, Modbus"], ["FaFlag", "⑤ CTF / forensics", "Stream reassembly, file carving, images, multi-layer decoding"], ["FaRobot", "⑥ AI and external tools", "AI diagnosis, chat, tshark, llmshark, MCP"]],
+    s5: "② Network troubleshooting",
+    layers: [["L2 / L3", ["ARP: MAC for an IP changes", "ICMP Redirect: per minute, per router", "IP fragments, RIP", "OSPF Hello mismatch (area/timers/auth)"]], ["TCP", ["RST storms, heavy retransmission", "SYN with no SYN-ACK", "Zero window", "Cause: receiver pressure vs path congestion"]], ["Services", ["DNS: NXDOMAIN, SERVFAIL, slow", "DHCP: NAK, DECLINE, no reply", "HTTP 4xx/5xx · TLS alerts, old TLS", "SSH and IPsec key exchange · VoIP MOS"]]],
+    s5note: "OSPF and IPsec mismatches come with a fix and the commands to check it (Cisco / Junos)",
+    s6: "③ Security: overlapping signs become a risk score",
+    sec: [["Signature", "Known attack patterns (46 built in, device CVEs too, + Snort/ET import), YARA"], ["Anomaly", "Port scan, SYN flood, DNS tunneling, ICMP exfiltration, vulnerability scanning"], ["Behavior", "8 lateral-movement techniques, C2 beaconing, worm-like spread, large exfiltration"], ["Lookups", "Threat intel (abuse.ch / CINS), GeoIP, ASN and cloud provider"]],
+    risk: "Per-host risk score 0–100",
+    nav: "MITRE ATT&CK Navigator\nlayer JSON",
+    s6note: "It also flags web-assessment activity (401/403 bursts, unusual HTTP methods) and mail phishing (attachments, headers, links)",
+    s7: "④ Encrypted traffic is read from the outside, not decrypted",
+    meta: [["FaKey", "TLS", "Sessions with SNI, including TLS on ports other than 443"], ["FaFingerprint", "Fingerprints", "JA3 / JA3S / JA4 / JA4S; one JA3 reaching many hosts"], ["FaBolt", "QUIC / HTTP3", "Derives Initial keys as in RFC 9001 and reads the SNI"], ["FaRoute", "VPN / tunnels", "WireGuard, OpenVPN, IPsec ESP flows"], ["FaRobot", "Generative-AI services", "Recognizes AI services; flags Whisper Leak-style exposure"], ["FaWifi", "Wireless, industrial", "802.11 SSIDs, deauth, EAPOL, PMKID; Modbus writes"]],
+    s8: "⑤ CTF / forensics: from packets to files and flags",
+    ctf: ["Packets", "TCP stream\nreassembly", "File\ncarving", "Image forensics\ntrailing data, polyglots\nEXIF, LSB"],
+    ctf2: [["flag{...} / Base64 detection", "Finds candidates in every packet and decodes Base64"], ["Automatic multi-layer decoding", "Several rounds of Base64, Hex, URL, gzip, zlib, ROT13"], ["Unknown protocols", "Spots id / session words and matches reused ID values"]],
+    s9: "⑥ AI diagnosis and external tools",
+    aiHead: ["Feature", "What it does", "Needs"],
+    ai: [["🤖 AI diagnosis", "One report across all detections", "An LLM configured"], ["🕵️ Agentic diagnosis", "The LLM digs into ID correlation itself", "Claude configured"], ["🔬 Multi-model", "Compare several local models", "2+ Ollama models"], ["💬 AI chat", "Ask about the results in plain language", "An LLM configured"], ["🦈 tshark / llmshark", "Expert Info, protocol hierarchy / TTFT, inter-token latency", "Installed separately"], ["🧩 MCP server", "Analysis, phishing scan, grep and more as tools", "pip install mcp"]],
+    s10: "Receiving syslog: receive, identify, store",
+    pipe: [["FaNetworkWired", "Device", "Cisco, FortiGate\nPalo Alto, Si-R, etc."], ["FaInbox", "UDP receive", "514 / 5140\nsyslog_server.py"], ["FaTags", "Vendor detect", "11 parsers\nseverity and tags"], ["FaLayerGroup", "Queue", "Max 1000\ndrops counted"], ["FaBrain", "AI (optional)", "DLP masking\nLLM-as-a-Judge"], ["FaDatabase", "SQLite", "To the log viewer"]],
+    s10note: "The LLM falls back Claude → Gemini → Groq → Ollama; if all fail, a rule-based explanation is used. SNMP Traps take the same path",
+    vendorsLbl: "Detection order: ",
+    vendors: "NX-OS → IOS/IOS-XE → IPCOM → SR-S → Si-R → FortiGate → Palo Alto → F5 → APRESIA → Windows → RHEL → generic",
+    s11: "What you see after receiving syslog",
+    views: [["FaList", "Log list and search", "Filters, auto refresh every 5 seconds"], ["FaUserSecret", "Intrusion alerts", "Auth failures piling up from one attacker; a success right after = possible breach (last hour)"], ["FaCrosshairs", "Attack summary", "FortiGate / Palo Alto UTM and IPS logs by category, including unblocked"], ["FaLayerGroup", "Bulk AI analysis", "Up to 200 filtered logs diagnosed together (Splunk-style)"], ["FaSearch", "Per-log AI analysis", "What happened, impact, recommended action"], ["FaHeartbeat", "Health and cross-checks", "Recent syslog goes to the LLM with SNMP values; ICMP Redirect cross-check"]],
+    s11note: "Pasted show log lines are sorted into likely bug / operations / info. Logs can also come in over the REST API (POST /api/logs)",
+    s12: "Three places where pcap and syslog meet",
+    lanes: [["① Live IDS → syslog", ["realtime_ids.py\ncaptures every N s", "analyze_pcap()", "Only new detections\nIDS-LATERAL etc.", "Sent as syslog\nreceived by log viewer"]], ["② syslog inside a pcap", ["syslog packets\nin the capture", "Parsed per vendor\nby parsers/"]], ["③ Combined ICMP Redirect", ["pcap count", "syslog tag", "SNMP counter", "Combined AI diagnosis"]]],
+    s13: "Limits and caveats",
+    cav: ["TLS/SSL is not decrypted (SNI, destination, volume, timing only)", "Detections are heuristics; expect false positives and misses", "46 built-in IPS signatures; import Snort / ET Open rules for more", "Industrial warnings cover Modbus TCP only (no DNP3 detection)", "syslog is UDP only; try port 5140; the queue holds 1000 messages", "Slack alerts come from SNMP thresholds, not from received syslog", "The cloud version cannot receive syslog or SNMP; run it locally"],
+    note: "Written by reading the code. The features shown were not run for this deck",
+  },
+}[LANG];
+
+async function icon(name, color, size = 256) {
+  const svg = ReactDOMServer.renderToStaticMarkup(React.createElement(fa[name], { color: "#" + color, size: String(size) }));
+  const buf = await sharp(Buffer.from(svg)).png().toBuffer();
+  return "image/png;base64," + buf.toString("base64");
+}
+
+(async () => {
+  const pres = new pptxgen();
+  pres.layout = "LAYOUT_16x9"; // 10 x 5.625
+  pres.title = T.deckTitle;
+  pres.author = "Claude Code";
+  pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
+
+  pres.defineSlideMaster({
+    title: "DARK_TITLE",
+    background: { color: COL.deep },
+    objects: [
+      { placeholder: { options: { name: "title", type: "title", x: 0.6, y: 1.55, w: 8.8, h: 1.3, fontSize: 32, bold: true, color: COL.paper, valign: "bottom" }, text: "" } },
+      { placeholder: { options: { name: "body", type: "body", x: 0.6, y: 3.0, w: 8.8, h: 1.0, fontSize: 18, color: COL.mint, valign: "top" }, text: "" } },
+    ],
+  });
+  pres.defineSlideMaster({
+    title: "CONTENT",
+    background: { color: COL.paper },
+    margin: [0.5, 0.5, 0.5, 0.5],
+    objects: [
+      { placeholder: { options: { name: "title", type: "title", x: 0.5, y: 0.25, w: 9.0, h: 0.6, fontSize: 24, bold: true, color: COL.deep, valign: "middle", margin: 0 }, text: "" } },
+      { text: { text: T.foot, options: { x: 0.5, y: 5.27, w: 7.5, h: 0.25, fontSize: 9, color: COL.gray, margin: 0 } } },
+    ],
+    slideNumber: { x: 9.0, y: 5.27, w: 0.5, h: 0.25, fontSize: 9, color: COL.gray, align: "right" },
+  });
+
+  const sec = (title) => pres.addSection({ title });
+  const content = (title, section) => {
+    const s = pres.addSlide({ masterName: "CONTENT", sectionTitle: section });
+    s.addText(title, { placeholder: "title" });
+    return s;
+  };
+  const box = (s, x, y, w, h, text, o = {}) => s.addText(text, {
+    shape: o.round === false ? pres.shapes.RECTANGLE : pres.shapes.ROUNDED_RECTANGLE, rectRadius: 0.08,
+    x, y, w, h, fill: { color: o.fill || COL.mist }, line: { color: o.line || o.fill || COL.mist, width: 0.75 },
+    color: o.color || COL.ink, fontSize: o.size || 11, bold: !!o.bold, align: o.align || "center", valign: "middle",
+    margin: o.margin ?? 4, isTextBox: true, objectName: o.name,
+  });
+  const arrow = (s, x1, y1, x2, y2, color = COL.line) => s.addShape(pres.shapes.LINE, {
+    x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.max(Math.abs(x2 - x1), 0.001), h: Math.max(Math.abs(y2 - y1), 0.001),
+    flipH: x2 < x1, flipV: y2 < y1, line: { color, width: 1.5, endArrowType: "triangle" },
+  });
+  const note = (s, text, y = 4.8) => s.addText(text, { x: 0.5, y, w: 9.0, h: 0.4, fontSize: 11, italic: LANG !== "ja", color: COL.gray, margin: 0, isTextBox: true, valign: "middle" });
+  const iconCircle = async (s, name, x, y, d, bg, fg = COL.paper) => {
+    s.addShape(pres.shapes.OVAL, { x, y, w: d, h: d, fill: { color: bg }, line: { color: bg } });
+    s.addImage({ data: await icon(name, fg), x: x + d * 0.22, y: y + d * 0.22, w: d * 0.56, h: d * 0.56 });
+  };
+
+  // 1. Title
+  sec(LANG === "ja" ? "はじめに" : "Intro");
+  {
+    const s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: LANG === "ja" ? "はじめに" : "Intro" });
+    s.addText(T.coverTitle || T.deckTitle, { placeholder: "title" });
+    s.addText(T.sub, { placeholder: "body" });
+    s.addText(T.date, { x: 0.6, y: 4.6, w: 8.8, h: 0.4, fontSize: 12, color: COL.line, margin: 0, isTextBox: true });
+    s.addImage({ data: await icon("FaProjectDiagram", COL.amber), x: 0.6, y: 0.7, w: 0.7, h: 0.7 });
+  }
+
+  // 2. Big picture
+  {
+    const s = content(T.s2, LANG === "ja" ? "はじめに" : "Intro");
+    const cx = [0.5, 3.75, 7.0], cw = [2.75, 2.75, 2.5];
+    [T.in, T.eng, T.out].forEach((h, i) => s.addText(h, { x: cx[i], y: 0.95, w: cw[i], h: 0.3, fontSize: 12, bold: true, color: COL.teal, margin: 0, isTextBox: true }));
+    T.inputs.forEach((t, i) => box(s, cx[0], 1.3 + i * 0.66, cw[0], 0.54, t, { fill: i < 3 ? COL.sky : COL.sand, size: 11, align: "left", margin: 6 }));
+    T.engines.forEach((t, i) => box(s, cx[1], 1.4 + i * 1.08, cw[1], 0.92, t, { fill: i === 2 ? COL.mist : COL.deep, color: i === 2 ? COL.ink : COL.paper, size: 11, bold: i !== 2 }));
+    T.outputs.forEach((t, i) => box(s, cx[2], 1.4 + i * 0.82, cw[2], 0.66, t, { fill: COL.mint, size: 11 }));
+    arrow(s, 3.3, 1.9, 3.7, 1.86); arrow(s, 3.3, 3.2, 3.7, 2.95);
+    arrow(s, 6.55, 1.86, 6.95, 1.73); arrow(s, 6.55, 2.95, 6.95, 2.55); arrow(s, 6.55, 4.0, 6.95, 3.4);
+    note(s, T.s2note, 4.72);
+  }
+
+  // 3. Ways to load a pcap
+  sec("pcap");
+  {
+    const s = content(T.s3, "pcap");
+    for (const [i, [ic, h, d]] of T.ways.entries()) {
+      const y = 1.0 + i * 0.75;
+      await iconCircle(s, ic, 0.5, y + 0.06, 0.5, COL.teal);
+      s.addText([{ text: h, options: { bold: true, fontSize: 12, color: COL.ink, breakLine: true } }, { text: d, options: { fontSize: 10, color: COL.gray } }], { x: 1.1, y, w: 2.9, h: 0.62, margin: 0, valign: "middle", isTextBox: true });
+      arrow(s, 4.05, y + 0.31, 4.55, 2.85);
+    }
+    box(s, 4.6, 2.2, 2.1, 1.3, T.engineBox, { fill: COL.deep, color: COL.paper, size: 12, bold: true });
+    s.addText(T.outsTitle, { x: 7.1, y: 1.15, w: 2.4, h: 0.3, fontSize: 12, bold: true, color: COL.teal, margin: 0, isTextBox: true });
+    T.outs3.forEach((t, i) => { box(s, 7.1, 1.55 + i * 0.95, 2.4, 0.8, t, { fill: i === 2 ? COL.sand : COL.mint, size: 11 }); arrow(s, 6.75, 2.85, 7.05, 1.95 + i * 0.95); });
+    note(s, T.s3note, 4.78);
+  }
+
+  // 4. Six categories
+  {
+    const s = content(T.s4, "pcap");
+    const tints = [COL.sky, COL.sand, COL.rose, COL.mint, COL.mist, COL.sky];
+    const icol = [COL.blue, COL.amber, COL.red, COL.teal, COL.gray, COL.blue];
+    for (const [i, [ic, h, d]] of T.cats.entries()) {
+      const x = 0.5 + (i % 3) * 3.05, y = 1.05 + Math.floor(i / 3) * 2.05;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y, w: 2.85, h: 1.85, rectRadius: 0.1, fill: { color: tints[i] }, line: { color: tints[i] } });
+      await iconCircle(s, ic, x + 0.2, y + 0.2, 0.55, icol[i]);
+      s.addText(h, { x: x + 0.85, y: y + 0.2, w: 1.9, h: 0.55, fontSize: 13, bold: true, color: COL.ink, margin: 0, valign: "middle", isTextBox: true });
+      s.addText(d, { x: x + 0.2, y: y + 0.85, w: 2.5, h: 0.9, fontSize: 11, color: COL.ink, margin: 0, valign: "top", isTextBox: true });
+    }
+  }
+
+  // 5. Troubleshooting
+  {
+    const s = content(T.s5, "pcap");
+    const fills = [COL.sky, COL.sand, COL.mint];
+    T.layers.forEach(([h, items], i) => {
+      const x = 0.5 + i * 3.05;
+      box(s, x, 1.0, 2.85, 0.45, h, { fill: COL.deep, color: COL.paper, bold: true, size: 13 });
+      items.forEach((t, j) => box(s, x, 1.6 + j * 0.75, 2.85, 0.62, t, { fill: fills[i], size: 11, align: "left", margin: 8 }));
+    });
+    note(s, T.s5note, 4.65);
+  }
+
+  // 6. Security
+  {
+    const s = content(T.s6, "pcap");
+    const fills = [COL.rose, COL.sand, COL.sky, COL.mint];
+    T.sec.forEach(([h, d], i) => {
+      const y = 1.0 + i * 0.85;
+      box(s, 0.5, y, 1.5, 0.72, h, { fill: COL.deep, color: COL.paper, bold: true, size: 12 });
+      box(s, 2.05, y, 3.95, 0.72, d, { fill: fills[i], size: 11, align: "left", margin: 8 });
+      arrow(s, 6.05, y + 0.36, 6.5, 2.55);
+    });
+    box(s, 6.55, 2.05, 2.95, 1.0, T.risk, { fill: COL.red, color: COL.paper, bold: true, size: 14 });
+    arrow(s, 8.0, 3.1, 8.0, 3.5);
+    box(s, 6.55, 3.55, 2.95, 0.8, T.nav, { fill: COL.mist, size: 11 });
+    note(s, T.s6note, 4.5);
+  }
+
+  // 7. Encrypted metadata
+  {
+    const s = content(T.s7, "pcap");
+    for (const [i, [ic, h, d]] of T.meta.entries()) {
+      const x = 0.5 + (i % 2) * 4.6, y = 1.05 + Math.floor(i / 2) * 1.2;
+      await iconCircle(s, ic, x, y + 0.1, 0.6, i % 2 ? COL.teal : COL.blue);
+      s.addText([{ text: h, options: { bold: true, fontSize: 13, color: COL.ink, breakLine: true } }, { text: d, options: { fontSize: 11, color: COL.gray } }], { x: x + 0.75, y, w: 3.6, h: 0.85, margin: 0, valign: "middle", isTextBox: true });
+    }
+  }
+
+  // 8. CTF
+  {
+    const s = content(T.s8, "pcap");
+    const xs = [0.5, 2.6, 4.7, 6.8], ws = [1.6, 1.6, 1.6, 2.7];
+    T.ctf.forEach((t, i) => { box(s, xs[i], 1.05, ws[i], 1.15, t, { fill: i === 0 ? COL.deep : COL.mint, color: i === 0 ? COL.paper : COL.ink, bold: i === 0, size: 11 }); if (i) arrow(s, xs[i - 1] + ws[i - 1] + 0.05, 1.62, xs[i] - 0.05, 1.62); });
+    for (const [i, [h, d]] of T.ctf2.entries()) {
+      const y = 2.55 + i * 0.72;
+      await iconCircle(s, ["FaFlag", "FaUnlockAlt", "FaLink"][i], 0.5, y + 0.05, 0.5, COL.amber);
+      s.addText([{ text: h + "  ", options: { bold: true, fontSize: 13, color: COL.ink } }, { text: d, options: { fontSize: 11, color: COL.gray } }], { x: 1.15, y, w: 8.35, h: 0.6, margin: 0, valign: "middle", isTextBox: true });
+    }
+  }
+
+  // 9. AI & tools
+  {
+    const s = content(T.s9, "pcap");
+    const hdr = T.aiHead.map((t) => ({ text: t, options: { bold: true, color: COL.paper, fill: { color: COL.deep } } }));
+    const rows = T.ai.map((r, i) => r.map((t, j) => ({ text: t, options: { bold: j === 0, fill: { color: i % 2 ? COL.paper : COL.mist } } })));
+    s.addTable([hdr, ...rows], { x: 0.5, y: 1.0, w: 9.0, colW: [2.3, 4.6, 2.1], fontSize: 11, color: COL.ink, border: { type: "solid", pt: 0.5, color: "D5DEDF" }, rowH: 0.48, valign: "middle", margin: 0.06 });
+  }
+
+  // 10. syslog pipeline
+  sec("syslog");
+  {
+    const s = content(T.s10, "syslog");
+    for (const [i, [ic, h, d]] of T.pipe.entries()) {
+      const x = 0.5 + i * 1.53;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 1.05, w: 1.33, h: 2.1, rectRadius: 0.1, fill: { color: i === 4 ? COL.sand : i === 5 ? COL.mint : COL.mist }, line: { color: COL.mist } });
+      await iconCircle(s, ic, x + 0.37, 1.2, 0.6, i === 4 ? COL.amber : COL.teal);
+      s.addText(h, { x: x + 0.05, y: 1.9, w: 1.23, h: 0.4, fontSize: 12, bold: true, color: COL.ink, align: "center", margin: 0, isTextBox: true });
+      s.addText(d, { x: x + 0.05, y: 2.3, w: 1.23, h: 0.75, fontSize: 10, color: COL.gray, align: "center", valign: "top", margin: 0, isTextBox: true });
+      if (i) arrow(s, x - 0.18, 2.1, x - 0.02, 2.1, COL.teal);
+    }
+    s.addText([{ text: T.vendorsLbl, options: { bold: true, color: COL.teal } }, { text: T.vendors, options: { color: COL.ink } }], { x: 0.5, y: 3.4, w: 9.0, h: 0.6, fontSize: 11, margin: 6, fill: { color: COL.sky }, valign: "middle", isTextBox: true });
+    note(s, T.s10note, 4.2);
+  }
+
+  // 11. syslog views
+  {
+    const s = content(T.s11, "syslog");
+    for (const [i, [ic, h, d]] of T.views.entries()) {
+      const x = 0.5 + (i % 3) * 3.05, y = 1.0 + Math.floor(i / 3) * 1.65;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y, w: 2.85, h: 1.5, rectRadius: 0.1, fill: { color: COL.mist }, line: { color: COL.mist } });
+      await iconCircle(s, ic, x + 0.15, y + 0.15, 0.45, [COL.blue, COL.red, COL.red, COL.amber, COL.teal, COL.teal][i]);
+      s.addText(h, { x: x + 0.7, y: y + 0.15, w: 2.05, h: 0.45, fontSize: 13, bold: true, color: COL.ink, margin: 0, valign: "middle", isTextBox: true });
+      s.addText(d, { x: x + 0.15, y: y + 0.65, w: 2.6, h: 0.8, fontSize: 10.5, color: COL.ink, margin: 0, valign: "top", isTextBox: true });
+    }
+    note(s, T.s11note, 4.4);
+  }
+
+  // 12. Links
+  sec(LANG === "ja" ? "連携と注意点" : "Links and limits");
+  {
+    const s = content(T.s12, LANG === "ja" ? "連携と注意点" : "Links and limits");
+    T.lanes.forEach(([h, steps], i) => {
+      const y = 1.0 + i * 1.3;
+      box(s, 0.5, y, 2.0, 1.05, h, { fill: COL.deep, color: COL.paper, bold: true, size: 12 });
+      const n = steps.length, gap = 0.3, w = (9.5 - 2.75 - gap * (n - 1)) / n;
+      steps.forEach((t, j) => {
+        const x = 2.75 + j * (w + gap);
+        const last = i === 2 && j === n - 1;
+        box(s, x, y + 0.1, w, 0.85, t, { fill: last ? COL.amber : [COL.sky, COL.mint, COL.sand][i], size: 10.5, bold: last });
+        if (j && !(i === 2 && j < n - 1)) arrow(s, x - gap + 0.03, y + 0.52, x - 0.03, y + 0.52, COL.teal);
+        if (j && i === 2 && j < n - 1) s.addText("+", { x: x - gap, y: y + 0.32, w: gap, h: 0.4, fontSize: 16, bold: true, color: COL.teal, align: "center", margin: 0, isTextBox: true });
+      });
+    });
+  }
+
+  // 13. Caveats
+  {
+    const s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: LANG === "ja" ? "連携と注意点" : "Links and limits" });
+    s.addText(T.s13, { x: 0.6, y: 0.35, w: 8.8, h: 0.6, fontSize: 26, bold: true, color: COL.paper, margin: 0, isTextBox: true });
+    s.addText(T.cav.map((t, i) => ({ text: t, options: { bullet: true, breakLine: i < T.cav.length - 1 } })), { x: 0.6, y: 1.1, w: 8.8, h: 3.4, fontSize: 14, color: COL.paper, paraSpaceAfter: 6, margin: 0, valign: "top", isTextBox: true });
+    s.addText(T.note, { x: 0.6, y: 4.75, w: 8.8, h: 0.4, fontSize: 11, italic: LANG !== "ja", color: COL.mint, margin: 0, isTextBox: true });
+  }
+
+  await pres.writeFile({ fileName: OUT });
+  try {
+    const { applyTheme } = require(process.env.PPTX_APPLY_THEME || "./apply_theme.js");
+    await applyTheme(OUT, THEME);
+  } catch (e) { /* theme colors are optional: every color above is written as hex */ }
+  console.log("wrote", OUT);
+})();

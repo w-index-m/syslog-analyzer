@@ -18,6 +18,8 @@ No real hardware? Try every feature instantly with the built-in **Demo Simulator
 
 > 📘 **For detailed usage, see [docs/使い方ガイド.md](docs/使い方ガイド.md)** (Japanese only for now).
 > It covers each tab's operations, packet analysis/CTF features, Slack notifications, and how to choose an AI engine.
+>
+> 🗺️ **Diagrams of what packet captures and received syslog can do: [docs/pcap-syslog-capabilities.en.md](docs/pcap-syslog-capabilities.en.md)** (slides: [English](docs/slides/pcap-syslog-capabilities.en.pptx) / [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx))
 
 If you find this useful, a ⭐ **Star** would be greatly appreciated.
 
