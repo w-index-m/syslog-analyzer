@@ -135,7 +135,7 @@ flowchart TB
 ```mermaid
 flowchart LR
   subgraph SIG["Signature"]
-    s1["Known attack patterns<br/>SQLi / XSS / Log4Shell / worms etc.<br/>34 built in (ips_signatures.json)<br/>+ import Snort/Suricata/ET Open rules"]
+    s1["Known attack patterns<br/>SQLi / XSS / Log4Shell / worms<br/>F5, FortiOS, PAN-OS and other device CVEs<br/>46 built in (ips_signatures.json)<br/>+ import Snort/Suricata/ET Open rules"]
     s2["YARA rules<br/>mail attachments, carved files"]
   end
   subgraph ANO["Anomaly"]
@@ -302,7 +302,7 @@ flowchart LR
 
 - **TLS/SSL is not decrypted.** HTTPS URLs and bodies are not visible; detection uses SNI, destination, volume and timing.
 - Detections are **heuristics**. Expect false positives and misses, and check the content yourself.
-- The built-in IPS signatures in `ips_signatures.json` number **34**. Import Snort / Suricata / ET Open rules with `ips_rule_import.py` to add more.
+- The built-in IPS signatures in `ips_signatures.json` number **46**. Import Snort / Suricata / ET Open rules with `ips_rule_import.py` to add more (see [IPS signatures: what is built in and how to add more](ips-signatures.en.md)).
 - Industrial-protocol warnings cover **Modbus TCP only** (DNP3 has a port defined but no detection).
 - syslog reception is **UDP only**. Port 514 needs admin rights, so 5140 is the easier choice for trying it out.
 - The syslog queue holds **up to 1000 messages**; while it is full, new ones are dropped and counted.
