@@ -1,0 +1,5 @@
+07/11/2026-08:45:43.484908  [**] [1:9000001:1] DEMO Nimda style cmd.exe directory traversal [**] [Classification: Web Application Attack] [Priority: 1] {TCP} 192.168.1.110:3141 -> 192.168.1.200:80
+07/11/2026-08:45:43.584908  [**] [1:9000001:1] DEMO Nimda style cmd.exe directory traversal [**] [Classification: Web Application Attack] [Priority: 1] {TCP} 192.168.1.110:3141 -> 192.168.1.201:80
+07/11/2026-08:45:43.684908  [**] [1:9000001:1] DEMO Nimda style cmd.exe directory traversal [**] [Classification: Web Application Attack] [Priority: 1] {TCP} 192.168.1.110:3141 -> 192.168.1.202:80
+07/11/2026-08:45:43.784908  [**] [1:9000002:1] DEMO TFTP transfer (cleartext file transfer) [**] [Classification: Potential Corporate Privacy Violation] [Priority: 1] {UDP} 192.168.1.110:3141 -> 192.168.1.210:69
+07/11/2026-08:45:43.884908  [**] [1:9000002:1] DEMO TFTP transfer (cleartext file transfer) [**] [Classification: Potential Corporate Privacy Violation] [Priority: 1] {UDP} 192.168.1.110:3141 -> 192.168.1.211:69

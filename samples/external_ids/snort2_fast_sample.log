@@ -1,0 +1,6 @@
+07/07-23:03:43.671276  [**] [1:472:4] ICMP redirect host [**] [Classification: Potentially Bad Traffic] [Priority: 2] {ICMP} 192.168.1.1 -> 192.168.10.18
+07/07-23:03:43.971276  [**] [1:472:4] ICMP redirect host [**] [Classification: Potentially Bad Traffic] [Priority: 2] {ICMP} 192.168.1.1 -> 192.168.10.17
+07/07-23:03:44.271276  [**] [1:472:4] ICMP redirect host [**] [Classification: Potentially Bad Traffic] [Priority: 2] {ICMP} 192.168.1.1 -> 192.168.10.1
+07/11-08:45:42.284908  [**] [1:503:7] MISC Source Port 20 to <1024 [**] [Classification: Potentially Bad Traffic] [Priority: 2] {TCP} 192.168.1.100:20 -> 192.168.1.20:445
+07/11-08:45:42.484908  [**] [1:503:7] MISC Source Port 20 to <1024 [**] [Classification: Potentially Bad Traffic] [Priority: 2] {TCP} 192.168.1.100:20 -> 192.168.1.20:22
+07/11-08:45:43.784908  [**] [1:1444:3] TFTP Get [**] [Classification: Potentially Bad Traffic] [Priority: 2] {UDP} 192.168.1.110:3141 -> 192.168.1.210:69
