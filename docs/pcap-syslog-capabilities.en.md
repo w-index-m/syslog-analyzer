@@ -6,6 +6,7 @@
 This page maps out, from the code in this repository (mainly `pcap_analyzer.py`, `syslog_server.py`, `parsers/`, `analyzer.py` and `app.py`),
 **what you learn when you hand it a pcap** and **what it does once it receives syslog**.
 Only features that are implemented in the code are listed (as of `main`, December 2026).
+The 2026-12-14 update adds **Suricata / Snort integration** (⑦ in section 3) and **checking detection with test pcaps** ([section 6](#6-checking-detection-with-test-pcaps)).
 
 ---
 
@@ -25,6 +26,7 @@ flowchart LR
   subgraph ENG["Engines"]
     PA["pcap_analyzer.py<br/>(about 20 protocols parsed with dpkt)"]
     PR["parsers/<br/>(11 vendors, auto-detected)"]
+    EX["external_ids.py<br/>(runs Suricata / Snort, imports results)"]
     AI["analyzer.py<br/>(Claude / Gemini / Groq / Ollama)"]
     DB[("SQLite<br/>syslog.db")]
   end
@@ -37,6 +39,8 @@ flowchart LR
   end
 
   P1 --> PA
+  P1 --> EX
+  EX -- "side by side with built-in" --> O1
   P2 --> PA
   P3 --> PA
   PA -- "sends detections as syslog" --> S1
@@ -86,6 +90,7 @@ flowchart LR
   PCAP --> M["④ Encrypted-traffic metadata and special traffic"]
   PCAP --> F["⑤ CTF / forensics"]
   PCAP --> X["⑥ AI diagnosis and external tools"]
+  PCAP --> E["⑦ Run Suricata / Snort side by side"]
 ```
 
 ### ① Traffic overview
@@ -214,7 +219,42 @@ flowchart LR
 | 💬 AI chat | Ask questions about the results in plain language | An LLM configured |
 | 🦈 tshark deep dive | Wireshark Expert Info, protocol hierarchy | Only where tshark is installed |
 | 🦈 llmshark | TTFT and inter-token latency of plain-text LLM streaming | Only after `pip install llmshark` |
+| 🧪 Suricata / Snort | Run the same pcap through an external IDS and compare it with the built-in detection (⑦ in section 3) | Suricata or Snort installed |
 | 🧩 MCP server | Exposes `analyze_pcap`, mail phishing scan, ATT&CK layer, grep, conversations, top talkers as tools | `pip install mcp` |
+
+### ⑦ Run Suricata / Snort side by side
+
+The **🧪 External IDS engines (Suricata / Snort)** part of the Packet analysis tab runs the loaded pcap through Suricata or Snort and compares the result with the built-in detection (`external_ids.py`).
+
+```mermaid
+flowchart LR
+  P(["Loaded pcap"]) --> B["Built-in detection<br/>(pcap_analyzer.py)"]
+  P --> R{"External IDS"}
+  R -->|"run it here"| SU["Suricata / Snort<br/>(stops after 5 min)"]
+  R -->|"import a result file"| F["eve.json / alert_json / fast.log<br/>(format detected per line)"]
+  RU["Rules<br/>ET Open / Snort 3 Community<br/>fetched on first use, cached 24 h"] --> SU
+  SU --> C["⚖️ Compare per flow"]
+  F --> C
+  B --> C
+  C --> O1["Both"]
+  C --> O2["External only"]
+  C --> O3["Built-in only"]
+```
+
+| What you see | Details |
+|---|---|
+| Alert list | External IDS alerts by time, source, destination and rule, with a count per rule |
+| Severity | From the rule priority (1 = high, 2 = medium, 3+ = low); admin-privilege, trojan and code-execution classes are critical |
+| Comparison | Each flow sorted into "both", "external only" and "built-in only", to find possible misses and false positives |
+
+| Where it runs | Suricata | Snort |
+|---|---|---|
+| Cloud (Streamlit Cloud) | ✅ (installed via `packages.txt`, low-memory profile) | ✗ (importing result files only) |
+| Docker | ✅ | ✅ Snort 3 built from source into the image (`--target app-base` builds without Snort) |
+| Local | If you install it | If you install it |
+
+- The rules (ET Open, Snort 3 Community Rules) are **not in the repository**; they are fetched on first use, and the previous copy is used if a fetch fails. The 📥 Fetch / 🔄 Fetch again buttons fetch them too.
+- The built-in rule engine is stronger too: imported rules are matched by port, IP, direction, content position, pcre and the `http.uri` / `dns.query` / `tls.sni` buffers. Conditions it can't read (`byte_test`, `flowbits:isset` and the like) are ignored and the hit is marked "some conditions ignored".
 
 ---
 
@@ -301,7 +341,39 @@ flowchart LR
 
 ---
 
-## 6. Limits and caveats
+## 6. Checking detection with test pcaps
+
+`test_pcaps/` holds **41 test pcaps**: 35 attacks and 6 normal traffic captures (rebuilt by `scenarios.py`).
+Four checks confirm that the attacks are detected and normal traffic is not.
+
+```mermaid
+flowchart LR
+  T[("41 test pcaps<br/>35 attacks, 6 normal")] --> A["syslog-analyzer<br/>(all built-in detection)"]
+  T --> B["Built-in rule engine<br/>(test.rules imported)"]
+  T --> C["Suricata 7"]
+  T --> D["Snort 2"]
+  A --> R["check_test_pcaps.py<br/>result table (RESULTS.md)"]
+  B --> R
+  C --> R
+  D --> R
+  GH["GitHub Actions<br/>test-pcaps.yml"] -.->|"on every PR<br/>also fetches ET Open, SSLBL JA3"| R
+```
+
+| Check | Result (2026-12-14) |
+|---|---|
+| syslog-analyzer (built-in detection) | **41 / 41** (39 / 41 before the fixes) |
+| Built-in rule engine | 17 of the 24 attacks with a test rule match; 7 are IP-header-only rules it doesn't cover. No false positives on the 6 normal captures |
+| Suricata 7.0.3 | All 24 attacks with a test rule detected, no false positives on the 6 normal captures |
+| Snort 2.9.20 | Same |
+
+- 11 attacks (beacons, UDP scan, ICMP and bulk exfiltration, TLS shape anomalies and more) are **behaviour detections** that rules can't express, so only syslog-analyzer is checked on them.
+- Two bugs this test found are fixed: Windows ping filler was flagged as ICMP exfiltration, and cleartext on TLS ports wasn't checked.
+- It also runs as step 6 of `check_all.py` (`--no-external` skips Suricata / Snort).
+- GitHub Actions (`test-pcaps.yml`) runs on every PR and on demand: it installs Suricata and Snort, fetches ET Open and the SSLBL JA3 list, checks every pcap and writes the result table.
+
+---
+
+## 7. Limits and caveats
 
 - **TLS/SSL is not decrypted.** HTTPS URLs and bodies are not visible; detection uses SNI, destination, volume and timing.
 - Detections are **heuristics**. Expect false positives and misses, and check the content yourself.
@@ -311,6 +383,9 @@ flowchart LR
 - syslog reception is **UDP only**. Port 514 needs admin rights, so 5140 is the easier choice for trying it out.
 - The syslog queue holds **up to 1000 messages**; while it is full, new ones are dropped and counted.
 - **Slack notifications come from SNMP threshold alerts.** Receiving syslog alone does not send anything to Slack.
+- The Suricata / Snort rulesets (ET Open, Snort 3 Community) and the SSLBL JA3 list are **not in the repository**; they are fetched when used.
+- The built-in rule engine can't read ET Open `flowbits`, so with ET Open imported two rules match normal web traffic on part of their conditions (marked "some conditions ignored" and not counted as test failures). Suricata doesn't have this problem.
+- **The Snort 3 build in the Docker image has not been run and checked yet.** If it fails, `--target app-base` builds an image without Snort.
 - tshark, llmshark and MCP work only where each is installed separately. The cloud version (Streamlit Cloud) cannot receive syslog or SNMP; run it locally for that.
 
 > This page was written by reading the code. The features shown were not run specifically to produce this page.

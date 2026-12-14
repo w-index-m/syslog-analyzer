@@ -48,8 +48,8 @@ const T = {
     outsTitle: "結果の行き先",
     outs3: ["Streamlit の 📦 パケット解析タブ", "MCP ツールの JSON 応答", "新しい検知だけ syslog 送信（既定30秒・重複なし）"],
     s3note: "どの経路でも同じ pcap_analyzer.py を使うので、検知内容は一致する",
-    s4: "pcap からできることは6分類",
-    cats: [["FaChartBar", "① 通信の全体像", "時系列・フロー・会話・トップトーカー・フィルター・grep"], ["FaTools", "② 障害の切り分け", "TCP・ICMP Redirect・ARP・OSPF・DNS・DHCP・TLS・IPsec・VoIP"], ["FaShieldAlt", "③ セキュリティ検知", "シグネチャ・アノマリ・振る舞い・脅威インテリジェンス・リスクスコア"], ["FaLock", "④ 暗号化通信のメタデータ", "SNI・JA3/JA4・QUIC・VPN・生成AI宛・無線・Modbus"], ["FaFlag", "⑤ CTF / フォレンジック", "ストリーム再構成・ファイル抽出・画像・多段デコード"], ["FaRobot", "⑥ AI 診断・外部連携", "AI 診断・チャット・tshark・llmshark・MCP"]],
+    s4: "pcap からできることは7分類",
+    cats: [["FaChartBar", "① 通信の全体像", "時系列・フロー・会話・トップトーカー・フィルター・grep"], ["FaTools", "② 障害の切り分け", "TCP・ICMP Redirect・ARP・OSPF・DNS・DHCP・TLS・IPsec・VoIP"], ["FaShieldAlt", "③ セキュリティ検知", "シグネチャ・アノマリ・振る舞い・脅威インテリジェンス・リスクスコア"], ["FaLock", "④ 暗号化通信の外形", "SNI・JA3/JA4・QUIC・VPN・生成AI宛・無線・Modbus"], ["FaFlag", "⑤ フォレンジック", "CTF にも。ストリーム再構成・ファイル抽出・画像・多段デコード"], ["FaRobot", "⑥ AI 診断・外部連携", "AI 診断・チャット・tshark・llmshark・MCP"], ["FaBalanceScale", "⑦ Suricata / Snort", "同じ pcap を外部 IDS にかけ、組み込みの検知と通信ごとに比べる"]],
     s5: "② ネットワーク障害の切り分け",
     layers: [["L2 / L3", ["ARP：同じ IP の MAC が変わる", "ICMP Redirect：件/分・ルーター別", "IP フラグメント・RIP", "OSPF Hello 不一致（エリア/タイマー/認証）"]], ["TCP", ["RST 多発・再送多発", "SYN に応答なし（接続失敗）", "ゼロウィンドウ", "原因の切り分け：受信側の逼迫 vs 経路の輻輳"]], ["サービス", ["DNS：NXDOMAIN・SERVFAIL・遅延", "DHCP：NAK・DECLINE・無応答", "HTTP 4xx/5xx ・ TLS Alert・古い TLS", "SSH・IPsec の鍵交換 ・ VoIP の MOS"]]],
     s5note: "OSPF・IPsec の不一致には、解決方法と確認コマンド（Cisco / Junos）が付く",
@@ -65,7 +65,22 @@ const T = {
     ctf2: [["flag{...} / Base64 の検出", "全パケットから候補を拾い、Base64 は自動デコード"], ["多段エンコードの自動デコード", "Base64・Hex・URL・gzip・zlib・ROT13 を数段"], ["プロトコル不明の通信", "id / session の語を検出し、同じ ID 値の使い回しを突き合わせ"]],
     s9: "⑥ AI 診断と外部ツール連携",
     aiHead: ["機能", "内容", "条件"],
-    ai: [["🤖 AI 診断", "全検知を横断した総合レポート", "LLM の設定"], ["🕵️ エージェント診断", "LLM が ID 突き合わせを自分で深掘り", "Claude 設定時"], ["🔬 複数モデル比較", "ローカルの複数モデルで診断を並べる", "Ollama に2モデル以上"], ["💬 AI チャット", "解析結果に自然言語で質問", "LLM の設定"], ["🦈 tshark / llmshark", "Expert Info・プロトコル階層 / TTFT・トークン間遅延", "別途インストール"], ["🧩 MCP サーバー", "解析・フィッシング検査・grep などをツール化", "pip install mcp"]],
+    ai: [["🤖 AI 診断", "全検知を横断した総合レポート", "LLM の設定"], ["🕵️ エージェント診断", "LLM が ID 突き合わせを自分で深掘り", "Claude 設定時"], ["🔬 複数モデル比較", "ローカルの複数モデルで診断を並べる", "Ollama に2モデル以上"], ["💬 AI チャット", "解析結果に自然言語で質問", "LLM の設定"], ["🦈 tshark / llmshark", "Expert Info・プロトコル階層 / TTFT・トークン間遅延", "別途インストール"], ["🧪 Suricata / Snort", "外部 IDS にかけて組み込みの検知と比べる（⑦）", "どちらかが入っている環境"], ["🧩 MCP サーバー", "解析・フィッシング検査・grep などをツール化", "pip install mcp"]],
+    s9b: "⑦ Suricata / Snort と並べて見る",
+    exPcap: "pcap",
+    exBuilt: "組み込みの検知\npcap_analyzer.py",
+    exExt: "Suricata / Snort をその場で実行\nまたは結果ファイルを取り込む\n（eve.json・alert_json・fast.log）",
+    exCmp: "⚖️ 通信ごとに\n比べる",
+    exRes: ["両方で検知", "外部のみ（見逃し候補）", "組み込みのみ（誤検知候補）"],
+    exHead: ["動かす場所", "Suricata", "Snort"],
+    exRows: [["クラウド版（Streamlit Cloud）", "✅ メモリを抑えた設定", "✗ 結果ファイルの取り込みのみ"], ["Docker", "✅", "✅ Snort 3 を同梱（ビルド未確認）"], ["ローカル", "自分で入れれば使える", "自分で入れれば使える"]],
+    s9bnote: "ルール（ET Open・Snort 3 Community）はリポジトリに入れず、初回に取得して24時間キャッシュ",
+    secTest: "検証",
+    s9c: "テスト用 pcap 41本で検知を確かめた",
+    stats: [["41/41", "syslog-analyzer", "組み込みの検知すべて"], ["24/24", "Suricata 7", "テスト用ルールのある攻撃"], ["24/24", "Snort 2", "テスト用ルールのある攻撃"], ["17/24", "内蔵ルールエンジン", "7本は IP ヘッダーだけのルールで対象外"]],
+    benign: "普通の通信 6本は、どのエンジンでも誤検知なし",
+    gh: ["PR ごとに\nGitHub Actions", "Suricata・Snort\nを入れる", "ET Open・SSLBL\nJA3 を取得", "41本すべて確認\n結果を表に"],
+    s9cnote: "ビーコン・TLS の外形などルールで書けない 11本は syslog-analyzer だけで確認。見つかった 2つの誤りは修正済み",
     s10: "syslog 受信：受けて、判別して、保存する",
     pipe: [["FaNetworkWired", "機器", "Cisco・FortiGate\nPalo Alto・Si-R など"], ["FaInbox", "UDP で受信", "514 / 5140\nsyslog_server.py"], ["FaTags", "ベンダー判別", "11種のパーサー\n重要度・タグ付け"], ["FaLayerGroup", "キュー", "最大1000件\n満杯時は破棄して計数"], ["FaBrain", "AI 解析", "任意・DLP でマスク\nLLM-as-a-Judge"], ["FaDatabase", "SQLite", "ログビューアへ"]],
     s10note: "LLM は Claude → Gemini → Groq → Ollama の順に自動で切り替え、全部だめならルールベースの説明。SNMP Trap も同じ流れ",
@@ -77,7 +92,7 @@ const T = {
     s12: "pcap と syslog がつながる3か所",
     lanes: [["① ライブ IDS → syslog", ["realtime_ids.py\nN 秒ごとに取得", "analyze_pcap()", "新しい検知だけ\nIDS-LATERAL など", "syslog で送信\nログビューアで受信"]], ["② pcap の中の syslog", ["pcap 内の\nsyslog パケット", "parsers/ で\nベンダー別に解析"]], ["③ ICMP Redirect 統合診断", ["pcap の件数", "syslog のタグ", "SNMP カウンタ", "統合 AI 診断"]]],
     s13: "注意点と制約",
-    cav: ["TLS/SSL は復号しない（SNI・宛先・量・タイミングから検知）", "検知はヒューリスティック。誤検知・見逃しがあるので目で確認する", "組み込み IPS シグネチャは46件。Snort / ET Open を取り込むと増やせる", "産業用プロトコルの警告は Modbus TCP のみ（DNP3 は未対応）", "syslog は UDP のみ。試すならポート5140、キューは最大1000件", "Slack 通知は SNMP の閾値アラートから。syslog 受信だけでは送らない", "クラウド版では syslog / SNMP を受信できない。ローカル起動が必要"],
+    cav: ["TLS/SSL は復号しない（SNI・宛先・量・タイミングから検知）", "検知はヒューリスティック。誤検知・見逃しがあるので目で確認する", "組み込み IPS シグネチャは46件。ルールセットと JA3 一覧はリポジトリに入れず、使うときに取得", "組み込みエンジンは ET の flowbits を読めず、2ルールが普通の Web 通信に一部一致（Suricata は問題なし）", "Docker イメージの Snort 3 のビルドは、まだ実行して確かめていない", "産業用は Modbus TCP のみ。syslog は UDP のみ（試すなら5140）", "Slack 通知は SNMP の閾値アラートから。syslog 受信だけでは送らない", "クラウド版では syslog / SNMP を受信できない。ローカル起動が必要"],
     note: "コードを読んで作成。図の機能はこの資料のために実行して確かめていない",
   },
   en: {
@@ -98,8 +113,8 @@ const T = {
     outsTitle: "Where results go",
     outs3: ["📦 Packet analysis tab in Streamlit", "JSON replies from MCP tools", "Only new detections as syslog (30 s default, no repeats)"],
     s3note: "Every path uses the same pcap_analyzer.py, so the detections match",
-    s4: "Six things a pcap can tell you",
-    cats: [["FaChartBar", "① Traffic overview", "Timeline, flows, conversations, top talkers, filter, grep"], ["FaTools", "② Troubleshooting", "TCP, ICMP Redirect, ARP, OSPF, DNS, DHCP, TLS, IPsec, VoIP"], ["FaShieldAlt", "③ Security detection", "Signature, anomaly, behavior, threat intel, risk score"], ["FaLock", "④ Encrypted-traffic metadata", "SNI, JA3/JA4, QUIC, VPN, AI services, wireless, Modbus"], ["FaFlag", "⑤ CTF / forensics", "Stream reassembly, file carving, images, multi-layer decoding"], ["FaRobot", "⑥ AI and external tools", "AI diagnosis, chat, tshark, llmshark, MCP"]],
+    s4: "Seven things a pcap can tell you",
+    cats: [["FaChartBar", "① Traffic overview", "Timeline, flows, conversations, top talkers, filter, grep"], ["FaTools", "② Troubleshooting", "TCP, ICMP Redirect, ARP, OSPF, DNS, DHCP, TLS, IPsec, VoIP"], ["FaShieldAlt", "③ Security detection", "Signature, anomaly, behavior, threat intel, risk score"], ["FaLock", "④ Encrypted-traffic metadata", "SNI, JA3/JA4, QUIC, VPN, AI services, wireless, Modbus"], ["FaFlag", "⑤ CTF / forensics", "Stream reassembly, file carving, images, multi-layer decoding"], ["FaRobot", "⑥ AI and external tools", "AI diagnosis, chat, tshark, llmshark, MCP"], ["FaBalanceScale", "⑦ Suricata / Snort", "Run the same pcap through an external IDS and compare per flow"]],
     s5: "② Network troubleshooting",
     layers: [["L2 / L3", ["ARP: MAC for an IP changes", "ICMP Redirect: per minute, per router", "IP fragments, RIP", "OSPF Hello mismatch (area/timers/auth)"]], ["TCP", ["RST storms, heavy retransmission", "SYN with no SYN-ACK", "Zero window", "Cause: receiver pressure vs path congestion"]], ["Services", ["DNS: NXDOMAIN, SERVFAIL, slow", "DHCP: NAK, DECLINE, no reply", "HTTP 4xx/5xx · TLS alerts, old TLS", "SSH and IPsec key exchange · VoIP MOS"]]],
     s5note: "OSPF and IPsec mismatches come with a fix and the commands to check it (Cisco / Junos)",
@@ -115,7 +130,22 @@ const T = {
     ctf2: [["flag{...} / Base64 detection", "Finds candidates in every packet and decodes Base64"], ["Automatic multi-layer decoding", "Several rounds of Base64, Hex, URL, gzip, zlib, ROT13"], ["Unknown protocols", "Spots id / session words and matches reused ID values"]],
     s9: "⑥ AI diagnosis and external tools",
     aiHead: ["Feature", "What it does", "Needs"],
-    ai: [["🤖 AI diagnosis", "One report across all detections", "An LLM configured"], ["🕵️ Agentic diagnosis", "The LLM digs into ID correlation itself", "Claude configured"], ["🔬 Multi-model", "Compare several local models", "2+ Ollama models"], ["💬 AI chat", "Ask about the results in plain language", "An LLM configured"], ["🦈 tshark / llmshark", "Expert Info, protocol hierarchy / TTFT, inter-token latency", "Installed separately"], ["🧩 MCP server", "Analysis, phishing scan, grep and more as tools", "pip install mcp"]],
+    ai: [["🤖 AI diagnosis", "One report across all detections", "An LLM configured"], ["🕵️ Agentic diagnosis", "The LLM digs into ID correlation itself", "Claude configured"], ["🔬 Multi-model", "Compare several local models", "2+ Ollama models"], ["💬 AI chat", "Ask about the results in plain language", "An LLM configured"], ["🦈 tshark / llmshark", "Expert Info, protocol hierarchy / TTFT, inter-token latency", "Installed separately"], ["🧪 Suricata / Snort", "Compare an external IDS with the built-in detection (⑦)", "Either installed"], ["🧩 MCP server", "Analysis, phishing scan, grep and more as tools", "pip install mcp"]],
+    s9b: "⑦ Run Suricata / Snort side by side",
+    exPcap: "pcap",
+    exBuilt: "Built-in detection\npcap_analyzer.py",
+    exExt: "Run Suricata / Snort here\nor import a result file\n(eve.json, alert_json, fast.log)",
+    exCmp: "⚖️ Compare\nper flow",
+    exRes: ["Both detected", "External only (possible miss)", "Built-in only (possible false positive)"],
+    exHead: ["Where it runs", "Suricata", "Snort"],
+    exRows: [["Cloud (Streamlit Cloud)", "✅ Low-memory profile", "✗ Import result files only"], ["Docker", "✅", "✅ Snort 3 in the image (build unverified)"], ["Local", "If you install it", "If you install it"]],
+    s9bnote: "Rules (ET Open, Snort 3 Community) aren't in the repo: fetched on first use and cached for 24 hours",
+    secTest: "Testing",
+    s9c: "41 test pcaps confirm the detection",
+    stats: [["41/41", "syslog-analyzer", "All built-in detection"], ["24/24", "Suricata 7", "Attacks with a test rule"], ["24/24", "Snort 2", "Attacks with a test rule"], ["17/24", "Built-in rule engine", "7 are IP-header-only rules it doesn't cover"]],
+    benign: "No engine flags any of the 6 normal-traffic captures",
+    gh: ["GitHub Actions\non every PR", "Install\nSuricata, Snort", "Fetch ET Open,\nSSLBL JA3", "Check all 41,\nwrite the table"],
+    s9cnote: "11 behaviour cases (beacons, TLS shape and more) can't be written as rules, so only syslog-analyzer is checked; 2 bugs found were fixed",
     s10: "Receiving syslog: receive, identify, store",
     pipe: [["FaNetworkWired", "Device", "Cisco, FortiGate\nPalo Alto, Si-R, etc."], ["FaInbox", "UDP receive", "514 / 5140\nsyslog_server.py"], ["FaTags", "Vendor detect", "11 parsers\nseverity and tags"], ["FaLayerGroup", "Queue", "Max 1000\ndrops counted"], ["FaBrain", "AI (optional)", "DLP masking\nLLM-as-a-Judge"], ["FaDatabase", "SQLite", "To the log viewer"]],
     s10note: "The LLM falls back Claude → Gemini → Groq → Ollama; if all fail, a rule-based explanation is used. SNMP Traps take the same path",
@@ -127,7 +157,7 @@ const T = {
     s12: "Three places where pcap and syslog meet",
     lanes: [["① Live IDS → syslog", ["realtime_ids.py\ncaptures every N s", "analyze_pcap()", "Only new detections\nIDS-LATERAL etc.", "Sent as syslog\nreceived by log viewer"]], ["② syslog inside a pcap", ["syslog packets\nin the capture", "Parsed per vendor\nby parsers/"]], ["③ Combined ICMP Redirect", ["pcap count", "syslog tag", "SNMP counter", "Combined AI diagnosis"]]],
     s13: "Limits and caveats",
-    cav: ["TLS/SSL is not decrypted (SNI, destination, volume, timing only)", "Detections are heuristics; expect false positives and misses", "46 built-in IPS signatures; import Snort / ET Open rules for more", "Industrial warnings cover Modbus TCP only (no DNP3 detection)", "syslog is UDP only; try port 5140; the queue holds 1000 messages", "Slack alerts come from SNMP thresholds, not from received syslog", "The cloud version cannot receive syslog or SNMP; run it locally"],
+    cav: ["TLS/SSL is not decrypted (SNI, destination, volume, timing only)", "Detections are heuristics; expect false positives and misses", "46 built-in IPS signatures; rulesets and the JA3 list aren't in the repo, they're fetched when used", "The built-in engine can't read ET flowbits, so 2 rules partly match normal web traffic (Suricata is fine)", "The Snort 3 build in the Docker image hasn't been run and checked yet", "Industrial warnings: Modbus TCP only. syslog is UDP only (try port 5140)", "Slack alerts come from SNMP thresholds, not from received syslog", "The cloud version cannot receive syslog or SNMP; run it locally"],
     note: "Written by reading the code. The features shown were not run for this deck",
   },
 }[LANG];
@@ -225,17 +255,17 @@ async function icon(name, color, size = 256) {
     note(s, T.s3note, 4.78);
   }
 
-  // 4. Six categories
+  // 4. Seven categories (4 + 3 cards)
   {
     const s = content(T.s4, "pcap");
-    const tints = [COL.sky, COL.sand, COL.rose, COL.mint, COL.mist, COL.sky];
-    const icol = [COL.blue, COL.amber, COL.red, COL.teal, COL.gray, COL.blue];
+    const tints = [COL.sky, COL.sand, COL.rose, COL.mint, COL.mist, COL.sky, COL.sand];
+    const icol = [COL.blue, COL.amber, COL.red, COL.teal, COL.gray, COL.blue, COL.amber];
     for (const [i, [ic, h, d]] of T.cats.entries()) {
-      const x = 0.5 + (i % 3) * 3.05, y = 1.05 + Math.floor(i / 3) * 2.05;
-      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y, w: 2.85, h: 1.85, rectRadius: 0.1, fill: { color: tints[i] }, line: { color: tints[i] } });
-      await iconCircle(s, ic, x + 0.2, y + 0.2, 0.55, icol[i]);
-      s.addText(h, { x: x + 0.85, y: y + 0.2, w: 1.9, h: 0.55, fontSize: 13, bold: true, color: COL.ink, margin: 0, valign: "middle", isTextBox: true });
-      s.addText(d, { x: x + 0.2, y: y + 0.85, w: 2.5, h: 0.9, fontSize: 11, color: COL.ink, margin: 0, valign: "top", isTextBox: true });
+      const x = 0.5 + (i % 4) * 2.3, y = 0.95 + Math.floor(i / 4) * 2.07;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y, w: 2.1, h: 1.95, rectRadius: 0.1, fill: { color: tints[i] }, line: { color: tints[i] } });
+      await iconCircle(s, ic, x + 0.15, y + 0.15, 0.45, icol[i]);
+      s.addText(h, { x: x + 0.15, y: y + 0.65, w: 1.85, h: 0.5, fontSize: LANG === "ja" ? 11.5 : 12, bold: true, color: COL.ink, margin: 0, valign: "middle", isTextBox: true });
+      s.addText(d, { x: x + 0.15, y: y + 1.2, w: 1.85, h: 0.7, fontSize: 10, color: COL.ink, margin: 0, valign: "top", isTextBox: true });
     }
   }
 
@@ -297,6 +327,40 @@ async function icon(name, color, size = 256) {
     s.addTable([hdr, ...rows], { x: 0.5, y: 1.0, w: 9.0, colW: [2.3, 4.6, 2.1], fontSize: 11, color: COL.ink, border: { type: "solid", pt: 0.5, color: "D5DEDF" }, rowH: 0.48, valign: "middle", margin: 0.06 });
   }
 
+  // 9b. External IDS
+  {
+    const s = content(T.s9b, "pcap");
+    box(s, 0.5, 1.45, 1.1, 0.8, T.exPcap, { fill: COL.deep, color: COL.paper, bold: true, size: 13 });
+    box(s, 2.0, 0.95, 2.9, 0.7, T.exBuilt, { fill: COL.mint, size: 11 });
+    box(s, 2.0, 1.85, 2.9, 1.0, T.exExt, { fill: COL.sand, size: 11 });
+    arrow(s, 1.65, 1.75, 1.95, 1.3, COL.teal); arrow(s, 1.65, 1.95, 1.95, 2.35, COL.teal);
+    box(s, 5.3, 1.4, 1.5, 0.9, T.exCmp, { fill: COL.deep, color: COL.paper, bold: true, size: 12 });
+    arrow(s, 4.95, 1.3, 5.25, 1.7, COL.teal); arrow(s, 4.95, 2.35, 5.25, 2.0, COL.teal);
+    T.exRes.forEach((t, i) => { box(s, 7.2, 0.95 + i * 0.68, 2.3, 0.56, t, { fill: [COL.mint, COL.sand, COL.sky][i], size: 10.5, bold: i === 0 }); arrow(s, 6.85, 1.85, 7.15, 1.23 + i * 0.68, COL.teal); });
+    const hdr = T.exHead.map((t) => ({ text: t, options: { bold: true, color: COL.paper, fill: { color: COL.deep } } }));
+    const rows = T.exRows.map((r, i) => r.map((t, j) => ({ text: t, options: { bold: j === 0, fill: { color: i % 2 ? COL.paper : COL.mist } } })));
+    s.addTable([hdr, ...rows], { x: 0.5, y: 3.1, w: 9.0, colW: [2.8, 2.8, 3.4], fontSize: 11, color: COL.ink, border: { type: "solid", pt: 0.5, color: "D5DEDF" }, rowH: 0.36, valign: "middle", margin: 0.06 });
+    note(s, T.s9bnote, 4.75);
+  }
+
+  // 9c. Test pcaps
+  sec(T.secTest);
+  {
+    const s = content(T.s9c, T.secTest);
+    T.stats.forEach(([n, h, d], i) => {
+      const x = 0.5 + i * 2.3;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 1.0, w: 2.1, h: 1.75, rectRadius: 0.1, fill: { color: i === 0 ? COL.deep : COL.mist }, line: { color: i === 0 ? COL.deep : COL.mist } });
+      s.addText(n, { x: x + 0.1, y: 1.05, w: 1.9, h: 0.7, fontSize: 32, bold: true, color: i === 0 ? COL.amber : COL.teal, align: "center", margin: 0, valign: "middle", isTextBox: true });
+      s.addText(h, { x: x + 0.1, y: 1.78, w: 1.9, h: 0.35, fontSize: 12, bold: true, color: i === 0 ? COL.paper : COL.ink, align: "center", margin: 0, valign: "middle", isTextBox: true });
+      s.addText(d, { x: x + 0.1, y: 2.13, w: 1.9, h: 0.55, fontSize: 10, color: i === 0 ? COL.mint : COL.gray, align: "center", margin: 0, valign: "top", isTextBox: true });
+    });
+    await iconCircle(s, "FaCheckCircle", 0.5, 2.92, 0.4, COL.teal);
+    s.addText(T.benign, { x: 1.05, y: 2.92, w: 8.45, h: 0.4, fontSize: 13, bold: true, color: COL.ink, margin: 0, valign: "middle", isTextBox: true });
+    await iconCircle(s, "FaGithub", 0.5, 3.6, 0.5, COL.deep);
+    T.gh.forEach((t, i) => { const x = 1.2 + i * 2.1; box(s, x, 3.5, 1.8, 0.7, t, { fill: i === 3 ? COL.amber : COL.sky, size: 10.5, bold: i === 3 }); if (i) arrow(s, x - 0.27, 3.85, x - 0.03, 3.85, COL.teal); });
+    note(s, T.s9cnote, 4.45);
+  }
+
   // 10. syslog pipeline
   sec("syslog");
   {
@@ -348,7 +412,7 @@ async function icon(name, color, size = 256) {
   {
     const s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: LANG === "ja" ? "連携と注意点" : "Links and limits" });
     s.addText(T.s13, { x: 0.6, y: 0.35, w: 8.8, h: 0.6, fontSize: 26, bold: true, color: COL.paper, margin: 0, isTextBox: true });
-    s.addText(T.cav.map((t, i) => ({ text: t, options: { bullet: true, breakLine: i < T.cav.length - 1 } })), { x: 0.6, y: 1.1, w: 8.8, h: 3.4, fontSize: 14, color: COL.paper, paraSpaceAfter: 6, margin: 0, valign: "top", isTextBox: true });
+    s.addText(T.cav.map((t, i) => ({ text: t, options: { bullet: true, breakLine: i < T.cav.length - 1 } })), { x: 0.6, y: 1.05, w: 8.8, h: 3.6, fontSize: 14, color: COL.paper, paraSpaceAfter: 4, margin: 0, valign: "top", isTextBox: true });
     s.addText(T.note, { x: 0.6, y: 4.75, w: 8.8, h: 0.4, fontSize: 11, italic: LANG !== "ja", color: COL.mint, margin: 0, isTextBox: true });
   }
 
