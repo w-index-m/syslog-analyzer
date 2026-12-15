@@ -827,6 +827,123 @@ def scan_ips_signatures(payload: bytes) -> list:
     return hits
 
 
+def analyze_pcap_lite(data: bytes) -> dict:
+    """
+    analyze_pcap()の軽量サブセット版。IPS/IDSシグネチャ照合（SQLi/Webシェル/
+    スキャナーUA＝sqlmap・nuclei・zgrab等）と、横断スキャン検知（1送信元が
+    同一ポートへ多数の宛先に接続＝ワーム拡散/zgrab2型の大規模スキャンに共通する
+    挙動）・単純なポートスキャン検知だけを行う。
+
+    TLS/DNS/ICMP/DHCP/OSPF等の解析は一切行わないため、analyze_pcap()よりCPU/
+    メモリ消費が大幅に少ない。Cisco IR1101等、リソースが限られたルーター上の
+    アプリホスティング（Guest Shell/IOx）環境での実行を想定。
+
+    Returns dict:
+        ips_alerts        シグネチャ型IPS検知一覧（analyze_pcap()と同じ形式）
+        worm_propagation  横断スキャン検知（同一ポート・多数宛先）
+        scan_patterns     単純なポートスキャン検知（1送信元・多数ポート）
+        total_packets     解析パケット数
+        error             str | None
+    """
+    result = {
+        "ips_alerts": [], "worm_propagation": [], "scan_patterns": [],
+        "total_packets": 0, "error": None,
+    }
+    try:
+        reader, _ = _open_capture(data)
+    except Exception as e:
+        result["error"] = f"ファイル読み込みエラー: {e}"
+        return result
+
+    syn_sent: dict[tuple, float] = {}
+    horiz_scan: dict[tuple, set] = defaultdict(set)
+    ips_hits: dict[tuple, dict] = {}
+
+    def _record_ips(src, dst, sp, dp, payload, ts):
+        for sig in scan_ips_signatures(payload):
+            key = (src, dst, dp, sig["sig_id"])
+            entry = ips_hits.get(key)
+            if entry is None:
+                ips_hits[key] = {
+                    "protocol": "TCP", "src": src, "dst": dst,
+                    "src_port": sp, "dst_port": dp,
+                    "sig_id": sig["sig_id"], "category": sig["category"],
+                    "severity": sig["severity"], "matched": sig["matched"],
+                    "cve": sig.get("cve", ""), "description": sig.get("description", ""),
+                    "recommended_action": sig.get("recommended_action", ""),
+                    "reference": sig.get("reference", ""),
+                    "count": 1, "first_seen": _ts_str(ts),
+                }
+            else:
+                entry["count"] += 1
+
+    try:
+        for ts, raw_pkt in reader:
+            result["total_packets"] += 1
+            try:
+                eth = dpkt.ethernet.Ethernet(raw_pkt)
+            except Exception:
+                continue
+            if not isinstance(eth.data, dpkt.ip.IP):
+                continue
+            ip = eth.data
+            if not isinstance(ip.data, dpkt.tcp.TCP):
+                continue
+
+            src = _ip_str(ip.src)
+            dst = _ip_str(ip.dst)
+            tcp = ip.data
+            flags = tcp.flags
+            sport, dport = tcp.sport, tcp.dport
+            is_syn = bool(flags & dpkt.tcp.TH_SYN)
+            is_ack = bool(flags & dpkt.tcp.TH_ACK)
+
+            if is_syn and not is_ack:
+                syn_sent[(src, dst, sport, dport)] = ts
+                horiz_scan[(src, dport)].add(dst)
+
+            if len(tcp.data) > 0:
+                _record_ips(src, dst, sport, dport, bytes(tcp.data), ts)
+    except Exception as e:
+        result["error"] = f"解析エラー: {e}"
+        return result
+
+    _sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    result["ips_alerts"] = sorted(
+        ips_hits.values(), key=lambda x: (_sev_rank.get(x["severity"], 9), -x["count"]))
+
+    for (src, dport), dsts in horiz_scan.items():
+        if len(dsts) >= 10:
+            _worm_port = dport in _WORM_TARGET_PORTS
+            _sev = "critical" if (_worm_port and len(dsts) >= 20) else "high" if _worm_port else "medium"
+            _pname = _WORM_TARGET_PORTS.get(dport, "")
+            result["worm_propagation"].append({
+                "src": src, "dst_port": dport, "port_name": _pname,
+                "distinct_dsts": len(dsts), "severity": _sev,
+                "detail": f"{src} が ポート{dport}"
+                          + (f"({_pname})" if _pname else "")
+                          + f" へ {len(dsts)}個の異なる宛先に接続"
+                            " — ワーム横展開/大規模スキャン(zgrab2等)の可能性",
+            })
+    result["worm_propagation"].sort(key=lambda x: x["distinct_dsts"], reverse=True)
+
+    _scan_ports_by_src: dict = {}
+    for (src, dst, sp, dp) in syn_sent:
+        _scan_ports_by_src.setdefault(src, set()).add(dp)
+    for src, ports in _scan_ports_by_src.items():
+        if len(ports) >= 8:
+            result["scan_patterns"].append({
+                "type": "port_scan",
+                "severity": "high" if len(ports) >= 30 else "medium",
+                "src": src,
+                "detail": f"{src} から {len(ports)} 個の異なるポートへ接続要求 — ポートスキャンの可能性",
+            })
+    result["scan_patterns"].sort(
+        key=lambda x: (0 if x["severity"] == "high" else 1), reverse=False)
+
+    return result
+
+
 def scan_yara_file(data: bytes) -> list:
     """
     バイト列をYARAルールと照合する（yara_rules_engine.py経由）。

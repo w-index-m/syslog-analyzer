@@ -47,6 +47,9 @@ IPS検知のいずれか1つでも該当すれば true になる。無効化す�
   # ラズベリーパイ等での定点観測例（6時間ごとにサイト統計をCSV/JSONへ書き出し）
   sudo python3 realtime_ids.py --iface eth0 \\
       --site-stats-dir /home/pi/site_stats_reports --site-stats-export-interval 21600
+
+  # 軽量モード（Cisco IR1101等のアプリホスティング環境向け。IPS/IDS+横断スキャン検知のみ）
+  python3 realtime_ids.py --iface eth0 --lite --no-site-stats
 """
 import argparse
 import hashlib
@@ -224,12 +227,16 @@ def _finding_key(tag: str, item: dict) -> str:
 
 def analyze_and_notify(pcap_bytes: bytes, syslog_host: str, syslog_port: int,
                         facility: int, quiet: bool = False,
-                        site_stats_enabled: bool = True) -> int:
+                        site_stats_enabled: bool = True, lite: bool = False) -> int:
     """pcapバイト列をanalyze_pcap()に通し、新規検知だけsyslog通知する。戻り値: 通知件数。
-    site_stats_enabled=Trueの場合、接続先ドメイン/IPの統計(site_stats.db)も同時に更新する。"""
+    site_stats_enabled=Trueの場合、接続先ドメイン/IPの統計(site_stats.db)も同時に更新する。
+    lite=Trueの場合、IR1101等のリソースが限られた環境向けに、
+    analyze_pcap_lite()（IPS/IDSシグネチャ照合＋横断スキャン検知のみ）を使う。
+    TLS/DNS等の情報が無いため、site_stats記録のうちdomain/GeoIP系は空になる。"""
     if not pcap_bytes:
         return 0
-    result = pcap_analyzer.analyze_pcap(pcap_bytes)
+    result = (pcap_analyzer.analyze_pcap_lite(pcap_bytes) if lite
+              else pcap_analyzer.analyze_pcap(pcap_bytes))
     if result.get("error"):
         print(f"[!] 解析エラー: {result['error']}", file=sys.stderr)
         return 0
@@ -290,6 +297,10 @@ def main():
                      help="サイト統計CSV/JSONの出力先ディレクトリ（既定: ./site_stats_reports）")
     ap.add_argument("--site-stats-export-interval", type=int, default=86400,
                      help="サイト統計をCSV/JSONへ書き出す間隔(秒、既定86400=1日)")
+    ap.add_argument("--lite", action="store_true",
+                     help="軽量モード。IPS/IDSシグネチャ照合＋横断スキャン検知のみを行う"
+                          "analyze_pcap_lite()を使う（Cisco IR1101等、リソースが限られた"
+                          "ルーターのアプリホスティング環境向け。TLS/DNS等の解析は行わない）")
     args = ap.parse_args()
     site_stats_enabled = not args.no_site_stats
 
@@ -305,7 +316,7 @@ def main():
             data = f.read()
         n = analyze_and_notify(data, args.syslog_host, args.syslog_port,
                                args.facility, quiet=args.quiet,
-                               site_stats_enabled=site_stats_enabled)
+                               site_stats_enabled=site_stats_enabled, lite=args.lite)
         print(f"完了: {n}件をsyslog通知しました。")
         if site_stats_enabled:
             site_stats.export_csv(Path(args.site_stats_dir) / "site_stats.csv")
@@ -331,7 +342,7 @@ def main():
                                     bpf_filter=args.filter, capture_tool=args.capture_tool)
             analyze_and_notify(data, args.syslog_host, args.syslog_port,
                                args.facility, quiet=args.quiet,
-                               site_stats_enabled=site_stats_enabled)
+                               site_stats_enabled=site_stats_enabled, lite=args.lite)
             if site_stats_enabled and (time.monotonic() - _last_export
                                         >= args.site_stats_export_interval):
                 try:
