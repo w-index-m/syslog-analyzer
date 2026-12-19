@@ -1,5 +1,5 @@
 // syslog-analyzer の使い方（起動デモ）と 2026年12月の作業まとめのスライドを作る。
-//   npm i pptxgenjs
+//   npm i pptxgenjs   （jszip は pptxgenjs と一緒に入る）
 //   node docs/slides/build_usage_guide_deck.js docs/slides/usage-guide.ja.pptx
 // 内容は README.md・docs/使い方ガイド.md・app.py・demo_simulator.py・test_pcaps/RESULTS.md と
 // コミット履歴（PR #7〜#17）から。画面の絵はイメージで、実際の画面の写しではない。
@@ -40,7 +40,12 @@ function txt(s, t, x, y, w, h, o = {}) {
   s.addText(t, Object.assign({ x, y, w, h, fontFace: F, fontSize: 14, color: C.ink, margin: 0.06, valign: "top" }, o));
 }
 function arrow(s, x1, y1, x2, y2, color) {
-  s.addShape(pptx.ShapeType.line, { x: x1, y: y1, w: x2 - x1, h: y2 - y1, line: { color: color || C.amber, width: 3, endArrowType: "triangle" } });
+  // 幅・高さが負の図形は PowerPoint が読み込めないので、上向き・左向きは反転で表す
+  s.addShape(pptx.ShapeType.line, {
+    x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1),
+    flipH: x2 < x1, flipV: y2 < y1,
+    line: { color: color || C.amber, width: 3, endArrowType: "triangle" },
+  });
 }
 function card(s, x, y, w, h, head, body, color, o = {}) {
   box(s, x, y, w, h, o.fill || C.paper, o.line || C.line);
@@ -491,4 +496,17 @@ function terminalPic(s, x, y, w, h, lines) {
   });
 }
 
-pptx.writeFile({ fileName: OUT }).then(f => console.log("wrote", f));
+// pptxgenjs 3.12 の素の出力は無圧縮でフォルダの項目を含み、[Content_Types].xml が先頭にない。
+// PowerPoint が読み込めなかったため、[Content_Types].xml を先頭に、フォルダの項目なし・deflate で詰め直す。
+const JSZip = require("jszip");
+const fs = require("fs");
+pptx.write({ outputType: "nodebuffer" }).then(async buf => {
+  const src = await JSZip.loadAsync(buf);
+  const names = Object.keys(src.files).filter(n => !src.files[n].dir);
+  names.sort((a, b) => (a === "[Content_Types].xml" ? -1 : b === "[Content_Types].xml" ? 1 : 0));
+  const out = new JSZip();
+  for (const n of names) out.file(n, await src.file(n).async("nodebuffer"), { createFolders: false });
+  const data = await out.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 6 } });
+  fs.writeFileSync(OUT, data);
+  console.log("wrote", OUT);
+});
