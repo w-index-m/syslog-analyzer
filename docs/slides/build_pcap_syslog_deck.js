@@ -1,5 +1,6 @@
 // pcap / syslog でできることの図解スライド（日本語・英語）を生成する。
-//   npm i pptxgenjs react react-dom react-icons sharp
+//   npm i pptxgenjs react react-dom react-icons sharp   （jszip は pptxgenjs と一緒に入る）
+// 見た目は deck_style.js（使い方スライド build_usage_guide_deck.js と同じ作法）。
 //   node docs/slides/build_pcap_syslog_deck.js ja docs/slides/pcap-syslog-capabilities.ja.pptx
 //   node docs/slides/build_pcap_syslog_deck.js en docs/slides/pcap-syslog-capabilities.en.pptx
 // 内容は docs/pcap-syslog-capabilities.{ja,en}.md と同じ（コードを読んで作成）。
@@ -8,14 +9,16 @@ const React = require("react");
 const ReactDOMServer = require("react-dom/server");
 const sharp = require("sharp");
 const fa = require("react-icons/fa");
+const { makeStyle, C: STYLE } = require("./deck_style.js");
 
 const LANG = process.argv[2] === "en" ? "en" : "ja";
 const OUT = process.argv[3] || `pcap-syslog-capabilities.${LANG}.pptx`;
 
+// 色は使い方スライドと同じ（deck_style.js）
 const COL = {
-  ink: "16202A", deep: "0E3B43", paper: "FFFFFF", mist: "EEF4F4",
-  amber: "F2A541", teal: "1F8A7E", red: "C8433F", blue: "2F6690",
-  gray: "5F6B7A", mint: "BFE6DF", line: "9AAFB2", sand: "FCEBD2", rose: "F6D9D8", sky: "D7E6F2",
+  ink: STYLE.ink, deep: STYLE.deep, paper: STYLE.paper, mist: STYLE.mist,
+  amber: STYLE.amber, teal: STYLE.teal, red: STYLE.red, blue: STYLE.blue,
+  gray: STYLE.gray, mint: STYLE.mint, line: STYLE.line, sand: STYLE.sand, rose: STYLE.rose, sky: STYLE.sky,
 };
 const THEME = {
   name: "Packets and Syslog",
@@ -174,47 +177,53 @@ async function icon(name, color, size = 256) {
 
 (async () => {
   const pres = new pptxgen();
-  pres.layout = "LAYOUT_16x9"; // 10 x 5.625
   pres.title = T.deckTitle;
   pres.author = "Claude Code";
-  pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
+  // 見た目は deck_style.js（使い方スライド build_usage_guide_deck.js と同じ作法、13.33 x 7.5 in）
+  const st = makeStyle(pres, { font: THEME.headFontFace, footer: T.foot });
+  const C = st.C;
 
-  pres.defineSlideMaster({
-    title: "DARK_TITLE",
-    background: { color: COL.deep },
-    objects: [
-      { placeholder: { options: { name: "title", type: "title", x: 0.6, y: 1.55, w: 8.8, h: 1.3, fontSize: 32, bold: true, color: COL.paper, valign: "bottom" }, text: "" } },
-      { placeholder: { options: { name: "body", type: "body", x: 0.6, y: 3.0, w: 8.8, h: 1.0, fontSize: 18, color: COL.mint, valign: "top" }, text: "" } },
-    ],
-  });
-  pres.defineSlideMaster({
-    title: "CONTENT",
-    background: { color: COL.paper },
-    margin: [0.5, 0.5, 0.5, 0.5],
-    objects: [
-      { placeholder: { options: { name: "title", type: "title", x: 0.5, y: 0.25, w: 9.0, h: 0.6, fontSize: 24, bold: true, color: COL.deep, valign: "middle", margin: 0 }, text: "" } },
-      { text: { text: T.foot, options: { x: 0.5, y: 5.27, w: 7.5, h: 0.25, fontSize: 9, color: COL.gray, margin: 0 } } },
-    ],
-    slideNumber: { x: 9.0, y: 5.27, w: 0.5, h: 0.25, fontSize: 9, color: COL.gray, align: "right" },
+  // 各スライドの中身は 10 x 5.625 のときの座標で書いてあるので、本文の領域へ写して置く
+  const kx = 12.1 / 9.0, ky = 1.24, kf = 1.22;
+  const X = (x) => 0.6 + (x - 0.5) * kx, Y = (y) => 1.6 + (y - 0.95) * ky;
+  const mapOpts = (o = {}) => {
+    o = Object.assign({ fontFace: THEME.bodyFontFace }, o);
+    if ("x" in o) o.x = X(o.x); if ("y" in o) o.y = Y(o.y);
+    if ("w" in o) o.w *= kx; if ("h" in o) o.h *= ky;
+    if (o.fontSize) o.fontSize = Math.round(o.fontSize * kf * 10) / 10;
+    if (o.colW) o.colW = o.colW.map((v) => v * kx);
+    if (o.rowH) o.rowH *= ky;
+    return o;
+  };
+  const mapRuns = (t) => Array.isArray(t) ? t.map((r) => (r.options && r.options.fontSize ? Object.assign({}, r, { options: Object.assign({}, r.options, { fontSize: Math.round(r.options.fontSize * kf * 10) / 10 }) }) : r)) : t;
+  const wrap = (s) => ({
+    raw: s,
+    addText: (t, o) => s.addText(mapRuns(t), mapOpts(o)),
+    addShape: (n, o) => s.addShape(n, mapOpts(o)),
+    addImage: (o) => s.addImage(mapOpts(o)),
+    addTable: (rows, o) => s.addTable(rows, mapOpts(o)),
   });
 
   const sec = (title) => pres.addSection({ title });
-  const content = (title, section) => {
-    const s = pres.addSlide({ masterName: "CONTENT", sectionTitle: section });
-    s.addText(title, { placeholder: "title" });
-    return s;
-  };
+  const content = (title, section) => wrap(st.base(title, { section }));
+  const light = [COL.mist, COL.paper];
   const box = (s, x, y, w, h, text, o = {}) => s.addText(text, {
-    shape: o.round === false ? pres.shapes.RECTANGLE : pres.shapes.ROUNDED_RECTANGLE, rectRadius: 0.08,
-    x, y, w, h, fill: { color: o.fill || COL.mist }, line: { color: o.line || o.fill || COL.mist, width: 0.75 },
+    shape: o.round === false ? pres.shapes.RECTANGLE : pres.shapes.ROUNDED_RECTANGLE, rectRadius: 0.12,
+    x, y, w, h, fill: { color: o.fill || COL.mist }, line: { color: o.line || (light.includes(o.fill || COL.mist) ? C.line : o.fill), width: 1 },
     color: o.color || COL.ink, fontSize: o.size || 11, bold: !!o.bold, align: o.align || "center", valign: "middle",
     margin: o.margin ?? 4, isTextBox: true, objectName: o.name,
   });
-  const arrow = (s, x1, y1, x2, y2, color = COL.line) => s.addShape(pres.shapes.LINE, {
+  // 太いアンバーの矢印。幅・高さが負の図形は PowerPoint が読み込めないので、上向き・左向きは反転で表す
+  const arrow = (s, x1, y1, x2, y2) => s.addShape(pres.shapes.LINE, {
     x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.max(Math.abs(x2 - x1), 0.001), h: Math.max(Math.abs(y2 - y1), 0.001),
-    flipH: x2 < x1, flipV: y2 < y1, line: { color, width: 1.5, endArrowType: "triangle" },
+    flipH: x2 < x1, flipV: y2 < y1, line: { color: COL.amber, width: 3, endArrowType: "triangle" },
   });
-  const note = (s, text, y = 4.8) => s.addText(text, { x: 0.5, y, w: 9.0, h: 0.4, fontSize: 11, italic: LANG !== "ja", color: COL.gray, margin: 0, isTextBox: true, valign: "middle" });
+  // 補足は下の薄い帯に（足元のフッターと重ならない高さで止める）
+  const note = (s, text, y = 4.8) => {
+    const yy = Math.min(Y(y), 6.35);
+    st.box(s.raw, 0.6, yy, 12.1, 0.52, C.mist, C.line);
+    st.txt(s.raw, text, 0.75, yy, 11.8, 0.52, { fontSize: 12.5, color: C.sub, valign: "middle", fit: "shrink", italic: LANG !== "ja" });
+  };
   const iconCircle = async (s, name, x, y, d, bg, fg = COL.paper) => {
     s.addShape(pres.shapes.OVAL, { x, y, w: d, h: d, fill: { color: bg }, line: { color: bg } });
     s.addImage({ data: await icon(name, fg), x: x + d * 0.22, y: y + d * 0.22, w: d * 0.56, h: d * 0.56 });
@@ -223,12 +232,27 @@ async function icon(name, color, size = 256) {
   // 1. Title
   sec(LANG === "ja" ? "はじめに" : "Intro");
   {
-    const s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: LANG === "ja" ? "はじめに" : "Intro" });
-    s.addText(T.coverTitle || T.deckTitle, { placeholder: "title" });
-    s.addText(T.sub, { placeholder: "body" });
-    s.addText(T.advent, { x: 0.6, y: 4.2, w: 8.8, h: 0.4, fontSize: 14, bold: true, color: COL.amber, margin: 0, isTextBox: true });
-    s.addText(T.date, { x: 0.6, y: 4.6, w: 8.8, h: 0.4, fontSize: 12, color: COL.line, margin: 0, isTextBox: true });
-    s.addImage({ data: await icon("FaProjectDiagram", COL.amber), x: 0.6, y: 0.7, w: 0.7, h: 0.7 });
+    const s = st.base(null, { dark: true, section: LANG === "ja" ? "はじめに" : "Intro" });
+    s.addImage({ data: await icon("FaProjectDiagram", COL.amber), x: 0.7, y: 0.75, w: 0.7, h: 0.7 });
+    st.txt(s, T.coverTitle || T.deckTitle, 0.7, 1.6, 6.8, 2.0, { fontSize: 38, bold: true, color: C.paper });
+    st.txt(s, T.sub, 0.7, 3.7, 6.5, 0.8, { fontSize: 18, color: C.pale });
+    st.txt(s, T.advent, 0.7, 4.75, 6.5, 0.5, { fontSize: 15, bold: true, color: C.amber });
+    st.txt(s, T.date, 0.7, 5.25, 6.5, 0.5, { fontSize: 13, color: "8FB3B6" });
+    // 右の絵: pcap と syslog の入り口 → 解析 → 見られるもの
+    const ins = [[".pcap", T.inputs[0]], ["syslog", T.inputs[3]]];
+    ins.forEach((t, i) => {
+      const y = 1.5 + i * 2.2;
+      st.box(s, 7.6, y, 1.9, 1.2, "D6E3E4");
+      st.txt(s, t[0], 7.6, y + 0.12, 1.9, 0.45, { fontSize: 17, bold: true, color: C.deep, align: "center" });
+      st.txt(s, t[1], 7.65, y + 0.55, 1.8, 0.6, { fontSize: 10.5, color: C.sub, align: "center", fit: "shrink" });
+      st.arrow(s, 9.55, y + 0.6, 10.05, 2.95 + i * 0.5);
+    });
+    st.windowPic(s, 10.1, 2.2, 2.6, 2.2, "0B3036");
+    [C.green, C.amber, C.red].forEach((c, i) => s.addShape(pres.shapes.OVAL, { x: 10.3 + i * 0.45, y: 2.6, w: 0.32, h: 0.32, fill: { color: c }, line: { color: c } }));
+    [3.2, 3.45, 3.7, 3.95].forEach((y, i) => s.addShape(pres.shapes.RECTANGLE, { x: 10.3, y, w: [2.0, 1.5, 1.8, 1.2][i], h: 0.12, fill: { color: i === 1 ? C.red : "7FC9BD" }, line: { color: C.paper, width: 0 } }));
+    st.box(s, 10.1, 4.85, 2.6, 0.9, C.amber);
+    st.txt(s, T.outputs[2], 10.1, 4.85, 2.6, 0.9, { fontSize: 13, bold: true, align: "center", valign: "middle", fit: "shrink" });
+    st.arrow(s, 11.4, 4.45, 11.4, 4.8);
   }
 
   // 2. Big picture
@@ -268,6 +292,7 @@ async function icon(name, color, size = 256) {
     for (const [i, [ic, h, d]] of T.cats.entries()) {
       const x = 0.5 + (i % 4) * 2.3, y = 0.95 + Math.floor(i / 4) * 2.07;
       s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y, w: 2.1, h: 1.95, rectRadius: 0.1, fill: { color: tints[i] }, line: { color: tints[i] } });
+      s.addShape(pres.shapes.RECTANGLE, { x: x + 0.02, y: y + 0.02, w: 2.06, h: 0.07, fill: { color: icol[i] }, line: { color: icol[i] } });
       await iconCircle(s, ic, x + 0.15, y + 0.15, 0.45, icol[i]);
       s.addText(h, { x: x + 0.15, y: y + 0.65, w: 1.85, h: 0.5, fontSize: LANG === "ja" ? 11.5 : 12, bold: true, color: COL.ink, margin: 0, valign: "middle", isTextBox: true });
       s.addText(d, { x: x + 0.15, y: y + 1.2, w: 1.85, h: 0.7, fontSize: 10, color: COL.ink, margin: 0, valign: "top", isTextBox: true });
@@ -338,10 +363,10 @@ async function icon(name, color, size = 256) {
     box(s, 0.5, 1.45, 1.1, 0.8, T.exPcap, { fill: COL.deep, color: COL.paper, bold: true, size: 13 });
     box(s, 2.0, 0.95, 2.9, 0.7, T.exBuilt, { fill: COL.mint, size: 11 });
     box(s, 2.0, 1.85, 2.9, 1.0, T.exExt, { fill: COL.sand, size: 11 });
-    arrow(s, 1.65, 1.75, 1.95, 1.3, COL.teal); arrow(s, 1.65, 1.95, 1.95, 2.35, COL.teal);
+    arrow(s, 1.65, 1.75, 1.95, 1.3); arrow(s, 1.65, 1.95, 1.95, 2.35);
     box(s, 5.3, 1.4, 1.5, 0.9, T.exCmp, { fill: COL.deep, color: COL.paper, bold: true, size: 12 });
-    arrow(s, 4.95, 1.3, 5.25, 1.7, COL.teal); arrow(s, 4.95, 2.35, 5.25, 2.0, COL.teal);
-    T.exRes.forEach((t, i) => { box(s, 7.2, 0.95 + i * 0.68, 2.3, 0.56, t, { fill: [COL.mint, COL.sand, COL.sky][i], size: 10.5, bold: i === 0 }); arrow(s, 6.85, 1.85, 7.15, 1.23 + i * 0.68, COL.teal); });
+    arrow(s, 4.95, 1.3, 5.25, 1.7); arrow(s, 4.95, 2.35, 5.25, 2.0);
+    T.exRes.forEach((t, i) => { box(s, 7.2, 0.95 + i * 0.68, 2.3, 0.56, t, { fill: [COL.mint, COL.sand, COL.sky][i], size: 10.5, bold: i === 0 }); arrow(s, 6.85, 1.85, 7.15, 1.23 + i * 0.68); });
     const hdr = T.exHead.map((t) => ({ text: t, options: { bold: true, color: COL.paper, fill: { color: COL.deep } } }));
     const rows = T.exRows.map((r, i) => r.map((t, j) => ({ text: t, options: { bold: j === 0, fill: { color: i % 2 ? COL.paper : COL.mist } } })));
     s.addTable([hdr, ...rows], { x: 0.5, y: 3.1, w: 9.0, colW: [2.8, 2.8, 3.4], fontSize: 11, color: COL.ink, border: { type: "solid", pt: 0.5, color: "D5DEDF" }, rowH: 0.36, valign: "middle", margin: 0.06 });
@@ -362,7 +387,7 @@ async function icon(name, color, size = 256) {
     await iconCircle(s, "FaCheckCircle", 0.5, 2.92, 0.4, COL.teal);
     s.addText(T.benign, { x: 1.05, y: 2.92, w: 8.45, h: 0.4, fontSize: 13, bold: true, color: COL.ink, margin: 0, valign: "middle", isTextBox: true });
     await iconCircle(s, "FaGithub", 0.5, 3.6, 0.5, COL.deep);
-    T.gh.forEach((t, i) => { const x = 1.2 + i * 2.1; box(s, x, 3.5, 1.8, 0.7, t, { fill: i === 3 ? COL.amber : COL.sky, size: 10.5, bold: i === 3 }); if (i) arrow(s, x - 0.27, 3.85, x - 0.03, 3.85, COL.teal); });
+    T.gh.forEach((t, i) => { const x = 1.2 + i * 2.1; box(s, x, 3.5, 1.8, 0.7, t, { fill: i === 3 ? COL.amber : COL.sky, size: 10.5, bold: i === 3 }); if (i) arrow(s, x - 0.27, 3.85, x - 0.03, 3.85); });
     note(s, T.s9cnote, 4.45);
   }
 
@@ -376,7 +401,7 @@ async function icon(name, color, size = 256) {
       await iconCircle(s, ic, x + 0.37, 1.2, 0.6, i === 4 ? COL.amber : COL.teal);
       s.addText(h, { x: x + 0.05, y: 1.9, w: 1.23, h: 0.4, fontSize: 12, bold: true, color: COL.ink, align: "center", margin: 0, isTextBox: true });
       s.addText(d, { x: x + 0.05, y: 2.3, w: 1.23, h: 0.75, fontSize: 10, color: COL.gray, align: "center", valign: "top", margin: 0, isTextBox: true });
-      if (i) arrow(s, x - 0.18, 2.1, x - 0.02, 2.1, COL.teal);
+      if (i) arrow(s, x - 0.18, 2.1, x - 0.02, 2.1);
     }
     s.addText([{ text: T.vendorsLbl, options: { bold: true, color: COL.teal } }, { text: T.vendors, options: { color: COL.ink } }], { x: 0.5, y: 3.4, w: 9.0, h: 0.6, fontSize: 11, margin: 6, fill: { color: COL.sky }, valign: "middle", isTextBox: true });
     note(s, T.s10note, 4.2);
@@ -407,7 +432,7 @@ async function icon(name, color, size = 256) {
         const x = 2.75 + j * (w + gap);
         const last = i === 2 && j === n - 1;
         box(s, x, y + 0.1, w, 0.85, t, { fill: last ? COL.amber : [COL.sky, COL.mint, COL.sand][i], size: 10.5, bold: last });
-        if (j && !(i === 2 && j < n - 1)) arrow(s, x - gap + 0.03, y + 0.52, x - 0.03, y + 0.52, COL.teal);
+        if (j && !(i === 2 && j < n - 1)) arrow(s, x - gap + 0.03, y + 0.52, x - 0.03, y + 0.52);
         if (j && i === 2 && j < n - 1) s.addText("+", { x: x - gap, y: y + 0.32, w: gap, h: 0.4, fontSize: 16, bold: true, color: COL.teal, align: "center", margin: 0, isTextBox: true });
       });
     });
@@ -415,17 +440,13 @@ async function icon(name, color, size = 256) {
 
   // 13. Caveats
   {
-    const s = pres.addSlide({ masterName: "DARK_TITLE", sectionTitle: LANG === "ja" ? "連携と注意点" : "Links and limits" });
-    s.addText(T.s13, { x: 0.6, y: 0.35, w: 8.8, h: 0.6, fontSize: 26, bold: true, color: COL.paper, margin: 0, isTextBox: true });
-    s.addText(T.cav.map((t, i) => ({ text: t, options: { bullet: true, breakLine: i < T.cav.length - 1 } })), { x: 0.6, y: 1.05, w: 8.8, h: 3.6, fontSize: 14, color: COL.paper, paraSpaceAfter: 4, margin: 0, valign: "top", isTextBox: true });
-    s.addText(T.xmas, { x: 7.0, y: 4.75, w: 2.4, h: 0.4, fontSize: 14, bold: true, color: COL.amber, align: "right", margin: 0, isTextBox: true });
-    s.addText(T.note, { x: 0.6, y: 4.75, w: 6.3, h: 0.4, fontSize: 11, italic: LANG !== "ja", color: COL.mint, margin: 0, isTextBox: true });
+    const sc = LANG === "ja" ? "連携と注意点" : "Links and limits";
+    const s = st.base(T.s13, { section: sc });
+    st.dots(s, T.cav, 0.65, 1.55, 12.0, 0.6, { fs: 15 });
+    st.box(s, 0.6, 6.4, 12.1, 0.55, C.deep);
+    st.txt(s, T.note, 0.8, 6.4, 8.5, 0.55, { fontSize: 12, color: C.pale, valign: "middle", italic: LANG !== "ja" });
+    st.txt(s, T.xmas, 9.3, 6.4, 3.2, 0.55, { fontSize: 14, bold: true, color: C.amber, align: "right", valign: "middle" });
   }
 
-  await pres.writeFile({ fileName: OUT });
-  try {
-    const { applyTheme } = require(process.env.PPTX_APPLY_THEME || "./apply_theme.js");
-    await applyTheme(OUT, THEME);
-  } catch (e) { /* theme colors are optional: every color above is written as hex */ }
-  console.log("wrote", OUT);
+  await st.save(OUT);
 })();
