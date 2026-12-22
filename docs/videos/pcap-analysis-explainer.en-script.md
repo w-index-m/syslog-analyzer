@@ -128,10 +128,13 @@ This matches the original Japanese video's spoken figure (80, Critical) again �
 the tls_anomalies detection (not yet present on this branch before the merge)
 accounts for the 4th factor and the last 10 points.
 
-## What's still needed to produce the actual video
+## Status: produced
 
-This script covers narration and on-screen content only. Still missing:
-- Visual assets / screen recordings or motion graphics for each scene
-- An English TTS voice (VOICEVOX, used for the Japanese narration, is Japanese-only)
-- A video editing/rendering pipeline — the original `.mp4`'s source project was
-  never committed to this repo, only the final render
+This script has been turned into an actual video,
+`docs/videos/pcap-analysis-explainer.en.mp4`, using a fully offline pipeline
+(Piper neural-TTS narration, Playwright-recorded CSS motion graphics per
+scene, an ffmpeg-synthesized ambient track, ffmpeg assembly). See
+`docs/videos/en-build/README.md` for how it was built and how to regenerate
+it. Its visuals are original — built for this video, not a recreation of the
+Japanese video's actual footage (whose source project was never committed to
+this repo, only the final render).

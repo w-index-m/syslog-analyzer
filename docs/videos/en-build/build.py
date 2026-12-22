@@ -80,15 +80,58 @@ def main():
         for p in segment_paths:
             f.write(f"file '{p}'\n")
 
-    final_path = os.path.join(BASE, "pcap-analysis-explainer.en.mp4")
+    narrated_path = os.path.join(BASE, "pcap-analysis-explainer.en.narrated.mp4")
     subprocess.run(
         ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
-         "-c", "copy", final_path],
+         "-c", "copy", narrated_path],
         check=True, capture_output=True, text=True,
     )
-    print(f"\nFINAL VIDEO: {final_path}")
+    total_dur = ffprobe_duration(narrated_path)
+    print(f"\nnarrated video (no BGM): {narrated_path}  ({total_dur:.1f}s)")
+
+    bgm_path = os.path.join(BASE, "bgm.wav")
+    build_bgm(bgm_path, total_dur)
+
+    final_path = os.path.join(BASE, "pcap-analysis-explainer.en.mp4")
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", narrated_path, "-i", bgm_path,
+         "-filter_complex",
+         f"[1:a]volume=0.5,atrim=0:{total_dur}[bgm];"
+         "[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
+         "-map", "0:v", "-map", "[aout]",
+         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+         final_path],
+        check=True, capture_output=True, text=True,
+    )
+    print(f"FINAL VIDEO (with BGM): {final_path}")
     dur = ffprobe_duration(final_path)
     print(f"total duration: {dur:.1f}s")
+
+
+def build_bgm(out_path, duration_s):
+    """Synthesize a royalty-free ambient pad track entirely offline (no
+    external audio source — just sine tones, a slow tremolo, a lowpass
+    filter, and a long echo for an ambient-reverb feel)."""
+    dur = int(duration_s) + 2
+    subprocess.run(
+        ["ffmpeg", "-y",
+         "-f", "lavfi", "-i", f"sine=frequency=130.81:duration={dur}",
+         "-f", "lavfi", "-i", f"sine=frequency=196.00:duration={dur}",
+         "-f", "lavfi", "-i", f"sine=frequency=329.63:duration={dur}",
+         "-f", "lavfi", "-i", f"sine=frequency=493.88:duration={dur}",
+         "-filter_complex",
+         "[0:a]volume=0.22[a0];"
+         "[1:a]volume=0.16[a1];"
+         "[2:a]volume=0.10[a2];"
+         "[3:a]volume=0.05[a3];"
+         "[a0][a1][a2][a3]amix=inputs=4:duration=longest:normalize=0[mix];"
+         "[mix]tremolo=f=0.15:d=0.3[trem];"
+         "[trem]lowpass=f=1200[lp];"
+         "[lp]aecho=0.6:0.4:60|90:0.25|0.18[echo];"
+         f"[echo]afade=t=in:st=0:d=4,afade=t=out:st={dur-4}:d=4[out]",
+         "-map", "[out]", "-ar", "44100", out_path],
+        check=True, capture_output=True, text=True,
+    )
 
 
 if __name__ == "__main__":

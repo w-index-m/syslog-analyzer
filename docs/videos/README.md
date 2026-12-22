@@ -24,14 +24,15 @@
 python3 docs/videos/story_pcap.py story.pcap
 ```
 
-**英語版:** [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) … 2分4秒・1920×1080。
+**英語版:** [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) … 2分5秒・1920×1080・BGMつき。
 ナレーション原稿は[pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md)、
 制作パイプライン（オフラインTTS: Piper〈ニューラルTTS〉・PlaywrightでのCSSアニメーション収録・
-ffmpeg結合）は[en-build/](en-build/)に置いています。BGMは無い点に注意してください
-（詳細は`en-build/README.md`）。
+ffmpegで合成した著作権フリーのアンビエントBGM・ffmpeg結合）は[en-build/](en-build/)に置いています
+（詳細は`en-build/README.md`）。構成は日本語版の9項目と1対1で対応していますが、
+映像は日本語版を再現したものではなく、この説明に合わせて新しく作ったものです。
 
 ---
 
 **English:** [pcap-analysis-explainer.mp4](pcap-analysis-explainer.mp4) is a 2 min 42 s walkthrough (Japanese narration by VOICEVOX:冥鳴ひまり) of how `analyze_pcap()` goes from reading a pcap to detections and per-host risk scores, using synthetic packets. The numbers on screen match what `analyze_pcap()` returns for the same synthetic pcap; `docs/videos/story_pcap.py` rebuilds it and prints the results.
 
-**English version:** [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) (2 min 4 s, 1920×1080). The narration script is at [pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md); the fully offline build pipeline (Piper neural-TTS narration, Playwright-recorded CSS animation per scene, ffmpeg assembly) is under [en-build/](en-build/). There is no background music — see `en-build/README.md` for details.
+**English version:** [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) (2 min 5 s, 1920×1080, with background music). The narration script is at [pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md); the fully offline build pipeline (Piper neural-TTS narration, Playwright-recorded CSS animation per scene, an ffmpeg-synthesized royalty-free ambient track, ffmpeg assembly) is under [en-build/](en-build/) — see `en-build/README.md` for details. Its content maps one-to-one onto the Japanese video's 9 points above, but the visuals are original motion graphics built for this video, not a recreation of the Japanese video's actual footage.

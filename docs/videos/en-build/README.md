@@ -26,7 +26,14 @@ Reproducible, fully offline pipeline used to render
      `lead-in + narration + tail` seconds
    - muxes the recorded video with the narration audio (delayed by the
      lead-in) into an h264/aac segment
-3. All segments are concatenated into the final `.mp4`.
+3. All segments are concatenated into `pcap-analysis-explainer.en.narrated.mp4`
+   (narration only, no BGM).
+4. `build_bgm()` synthesizes an ambient pad track with `ffmpeg`'s `lavfi`
+   sine-wave generators (a soft low chord, slow tremolo, a lowpass filter, and
+   a long echo for an ambient-reverb feel) — no external audio file is used,
+   so there's no licensing question. It's mixed in under the narration at low
+   volume (narration's mean/max volume is unaffected — verified with
+   `ffmpeg -af volumedetect`) to produce the final `pcap-analysis-explainer.en.mp4`.
 
 ## Regenerating
 
@@ -49,8 +56,6 @@ python3 build.py
   sounded noticeably choppy/robotic. It has been replaced with `piper`
   (neural TTS), which is much smoother, but it is still a synthesized voice,
   not the Japanese video's VOICEVOX quality.
-- No background music — none was available to use, and nothing has been
-  synthesized or sourced to stand in for it.
 - Visuals are original CSS/HTML motion graphics built for this video, not a
   recreation of the Japanese video's actual footage (no source project for
   that one was ever committed to this repo — see
