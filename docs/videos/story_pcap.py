@@ -62,7 +62,7 @@ if OUT:
 r = pa.analyze_pcap(data)
 print("error", r["error"], "packets", r["total_packets"], "dur", r["capture_duration_sec"])
 for k in ["scan_patterns", "beaconing", "dns_tunneling", "tls_anomalies", "ips_alerts", "host_risk"]:
-    for x in r[k]:
+    for x in r.get(k, []):
         keys = ("type", "sig_id", "src", "client", "dst", "interval_sec", "count", "domain", "query_count",
                 "severity", "host", "risk_score", "risk_level", "factors")
         print(k, json.dumps({kk: x[kk] for kk in keys if x.get(kk) not in (None, "")}, ensure_ascii=False))

@@ -13,7 +13,7 @@
 5. C2 ビーコン（接続の間隔のばらつき）
 6. DNS トンネリング（ランダムで長い名前）
 7. TLS（復号せず、SNI が無いことを記録）
-8. ホスト別リスクスコア（20 + 25 + 25 + 10 = 80 点「重大」）
+8. ホスト別リスクスコア（ポートスキャン20 + C2ビーコニング25 + DNSトンネリング25 + SNIなしの外部TLS10 = 80点「重大」）
 9. 結果の見え方（パケット解析タブ・ATT&CK Navigator・AI 診断は任意）
 
 画面のパケット・アドレス・ドメインは説明用の仮想データです（文書用アドレスと example ドメインだけ）。
@@ -24,6 +24,12 @@
 python3 docs/videos/story_pcap.py story.pcap
 ```
 
+**英語版について:** 動画本体はまだ無く、ナレーション原稿（英訳・画面構成案）のみ
+[pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md) として用意しています。
+映像制作用の素材・英語TTS・動画編集パイプラインが揃い次第、実際の動画化を行う想定です。
+
 ---
 
 **English:** [pcap-analysis-explainer.mp4](pcap-analysis-explainer.mp4) is a 2 min 42 s walkthrough (Japanese narration by VOICEVOX:冥鳴ひまり) of how `analyze_pcap()` goes from reading a pcap to detections and per-host risk scores, using synthetic packets. The numbers on screen match what `analyze_pcap()` returns for the same synthetic pcap; `docs/videos/story_pcap.py` rebuilds it and prints the results.
+
+**English version status:** no video yet — only a narration script/storyboard is ready, at [pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md). Producing the actual video still needs visual assets, an English TTS voice, and a video editing/rendering pipeline (see the script's own notes).

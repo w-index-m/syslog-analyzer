@@ -25,6 +25,8 @@ FortiGate/Palo Alto/CiscoなどのUTM/IPSログから侵入検知・マルウェ
 >
 > 🗺️ **パケットキャプチャと syslog 受信でできることの図解は [docs/pcap-syslog-capabilities.ja.md](docs/pcap-syslog-capabilities.ja.md)**（スライド版: [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx) / [English](docs/slides/pcap-syslog-capabilities.en.pptx)、解説動画: [pcap 解析のしくみ](docs/videos/pcap-analysis-explainer.mp4)）
 
+> 🎬 **pcap解析のしくみを2分42秒で解説した動画: [docs/videos/pcap-analysis-explainer.mp4](docs/videos/pcap-analysis-explainer.mp4)**（日本語ナレーション、詳細は[docs/videos/README.md](docs/videos/README.md)）
+
 役に立ったら ⭐ **Star** をいただけると嬉しいです。
 
 ## できること（概要）
@@ -62,12 +64,15 @@ AI解析は **Gemini / Groq（無料枠あり）/ Claude / Ollama（完全ロー
 - **🎯 検知した攻撃サマリー**：FortiGate/Palo Alto等のUTM/IPSログのタグを横断集計し、攻撃カテゴリ別の検知件数・遮断済み/未遮断・攻撃元IPをまとめて表示
 - SNMP Trap受信・SNMPポーリング（スループット差分計算・64bitカウンタ対応・閾値監視）
 - AI解析結果の品質チェック（LLM-as-a-Judge）
-- **🛡️ IPS/IDS的検査**：シグネチャ型（1600件超。取り込んだSnort/Suricataルールはポート・向き・content位置どおりに照合）・アノマリ型（ポートスキャン〈SYN・FIN/NULL/Xmas・UDP〉/ping・ARPスイープ/DDoS/DNSトンネリング/**脆弱性スキャン**）・振る舞い型（横展開8手口＝PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer、C2ビーコニング、データ持ち出し、TLSの外形の異常＝SNIなし・既知の悪性JA3）・脅威インテリジェンス照合をホスト別リスクスコアに集約
+- **🛡️ IPS/IDS的検査**：シグネチャ型（1600件超。取り込んだSnort/Suricataルールはポート・向き・content位置どおりに照合、Aho-Corasickによる事前フィルタで高速照合）・アノマリ型（ポートスキャン〈SYN・FIN/NULL/Xmas・UDP〉/ping・ARPスイープ/DDoS/DNSトンネリング/**脆弱性スキャン**）・振る舞い型（横展開8手口＝PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer、C2ビーコニング、データ持ち出し、TLSの外形の異常＝SNIなし・既知の悪性JA3）・脅威インテリジェンス照合をホスト別リスクスコアに集約。各検知を種別・深刻度に応じた重み（例: IPS検知critical=40点/high=25点、ポートスキャン=20点、C2ビーコニング=25点等）で送信元ホストごとに加算（上限100点）し、単体では見逃しがちな「複数の怪しい挙動の重なり」を重大/高/中/低の4段階で可視化
 - **📧 メールのフィッシング/ランサムウェア配布検知**：添付ファイル（EICAR/実行ファイル/マクロ/ランサムノート典型ファイル名/暗号化済みファイル名パターン）、ヘッダー（件名の緊急性訴求・From/Reply-To不一致・表示名なりすまし）、本文中のリンク先（ブランドなりすまし・URL短縮・punycode・IP直リンク）を検査
 - **🌐 通信の可視化**：GeoIP（監視対象国）・ASN/クラウド判定・非標準ポートでのTLS通信（プロキシ経由/ポート偽装）検知・JA3/JA3S・[JA4/JA4S](https://github.com/FoxIO-LLC/ja4)（JA3後継のTLSフィンガープリンティング）算出・QUIC/HTTP3のSNI抽出（RFC 9001準拠のInitial鍵導出）・WireGuard/OpenVPN検知
 - **🧬 YARAルールスキャン**：メール添付・pcapから抽出したファイルをYARAルールと照合（コミュニティ公開ルールの取り込みにも対応）
 - **🗺️ MITRE ATT&CK Navigator出力**：検知結果をATT&CK Enterprise Matrixの技術IDにマッピングし、Navigator用レイヤーJSONとして出力
 - **🚨 脅威インテリジェンス**：abuse.ch（Feodo Tracker/URLhaus/ThreatFox）・CINS Army Listの既知不正IP/ドメインと通信先を照合
+- **🍯 デセプション（おとりホスト）検知**：`decoy_hosts.json`（環境ごとにローカル設定、サンプルは`decoy_hosts.example.json`）に登録した未使用IPへの/からの通信を検知。正規利用では発生し得ない通信のため、1件の検知でもホスト別リスクスコアを即座に重大域へ引き上げる
+- **📡 サイト統計・継続監視（ラズベリーパイ等向け）**：`realtime_ids.py`でライブキャプチャしたトラフィックから、接続先ドメイン/IPごとの通信回数・GeoIP国・ASN/クラウド事業者・脅威インテリジェンス一致を`site_stats.py`がSQLiteに蓄積し、一定間隔でCSV/JSONへ書き出す。脅威インテリジェンス一致・監視対象国への通信・IPS検知のいずれかに該当すれば「問題あり」フラグを立てる
+- **🪶 軽量解析モード**：`analyze_pcap_lite()`（`realtime_ids.py --lite`）は、IPS/IDSシグネチャ照合（SQLi等）と横断スキャン検知（zgrab2等の大規模スキャン・ポートスキャン）だけに絞った軽量版。TLS/DNS解析等を省くことで通常の解析より大幅に高速・省メモリになり、Cisco IR1101等アプリホスティング環境のような非力な機器での実行を想定
 - 機器コンフィグ登録（インターフェース・ルーティング設定を正常構成として参照）。**FortiGateはAIコンフィグレビュー**（セキュリティ懸念点・SSLインスペクション設定確認等）にも対応
 - **📊 アクセス解析**：公開アプリの訪問者数・国別内訳を自前記録（IPアドレスは保存しない設計、Google Sheets連携オプション）
 - ベンダー別推奨設定集
@@ -278,6 +283,10 @@ syslog-analyzer/
 ├── demo_simulator.py       # デモデータ生成（syslog/NetFlow/pcap）
 ├── threat_log_summary.py   # UTM/IPSログの攻撃カテゴリ別サマリー集計
 ├── threat_intel.py         # 脅威インテリジェンス（abuse.ch等）照合
+├── deception.py            # デセプション（おとりホスト）検知
+├── site_stats.py           # 接続先サイト統計の蓄積・CSV/JSON出力（realtime_ids.py連携）
+├── realtime_ids.py         # ライブキャプチャ常駐IDS（Windows/Linux/macOS対応、ラズパイ等で定点観測）
+├── decoy_hosts.example.json # おとりホスト定義のサンプル（実設定はdecoy_hosts.jsonにローカル配置）
 ├── geoip.py                # GeoIP（監視対象国）判定
 ├── asn.py                  # ASN/クラウド・ISP判定
 ├── ai_service_domains.py   # 生成AIサービスのSNI/ホスト名判定

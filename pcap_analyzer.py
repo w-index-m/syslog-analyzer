@@ -22,6 +22,7 @@ import dpkt
 
 import ai_service_domains as _ai_svc
 import worm_target_ports as _worm_ports
+import deception as _deception
 
 # ══════════════════════════════════════════════════════════════════
 #  アップロード自動解凍（zip/gzip でまとめられた pcap・syslog を展開）
@@ -616,6 +617,12 @@ def scan_ctf_indicators(payload: bytes) -> list:
 import json as _json_ips
 from pathlib import Path as _Path_ips
 
+try:
+    import ahocorasick as _ahocorasick
+    _HAS_AC = True
+except Exception:
+    _HAS_AC = False
+
 _IPS_SIGNATURES_PATH = _Path_ips(__file__).parent / "ips_signatures.json"
 # Snort/Suricata から取り込んだシグネチャ（ips_rule_import.py が生成）。あればマージ。
 _IPS_IMPORTED_PATH = _Path_ips(__file__).parent / "ips_signatures_imported.json"
@@ -635,10 +642,12 @@ def _load_signatures_from(path) -> list:
         return sigs
     for s in doc.get("signatures", []):
         try:
+            pattern_str = s["pattern"]
             sigs.append({
                 "id": s["id"], "cat": s["category"], "sev": s["severity"],
                 "bin": bool(s.get("binary", False)),
-                "re": re.compile(s["pattern"].encode("utf-8")),
+                "re": re.compile(pattern_str.encode("utf-8")),
+                "pattern_str": pattern_str,
                 "cve": s.get("cve", ""), "desc": s.get("description", ""),
                 "action": s.get("recommended_action", ""), "ref": s.get("reference", ""),
                 "source": s.get("source", ""),
@@ -670,13 +679,163 @@ def _load_ips_signatures(path=_IPS_SIGNATURES_PATH) -> list:
     return sigs
 
 
+# ── Aho-Corasickによる事前フィルタ ──────────────────────────────
+# シグネチャ数が増えるほど「全件に正規表現を当てる」コストが線形に増えるため、
+# 各シグネチャから固定文字列(リテラル)断片を抜き出して1本のAho-Corasick索引に
+# まとめ、ペイロードを1回走査するだけで「候補になり得るシグネチャ」を絞り込む。
+# 絞り込みは安全側（見逃し無し）に倒す: AND結合(content連結)・OR結合(a|b|c)の
+# どちらでも「登録したリテラル断片のどれか1つでも含まれていれば候補に残す」
+# ルールにしており、本当に一致するシグネチャを取りこぼすことはない。
+# 最終的な合否判定は、絞り込んだ候補に対してのみ元の正規表現で行う（結果は
+# 索引の有無に関わらず常に同一）。pyahocorasick 未導入時は全件走査にフォールバック。
+_LITERAL_ESCAPES = set(".^$*+?()[]{}|\\-/")
+
+
+def _extract_literal_runs(pattern: str, min_len: int = 3) -> tuple:
+    """
+    パターン文字列から固定文字列断片を抽出する（メタ文字で区切る簡易トークナイザ）。
+    戻り値: (anchors, safe)
+      anchors: 事前フィルタの索引に登録するリテラル一覧。`|`で区切られた
+               分岐ごとに「その分岐内で最も長いリテラル」を1つだけ採用する
+               （GET/POST等、どの分岐にも出てくる短い語を大量登録して
+               フィルタの絞り込み効果が薄れるのを防ぐため）。
+      safe: このシグネチャをAho-Corasickの事前フィルタに使ってよいか。
+            `|`で区切られた分岐（トップレベルに限らずネストも含め全て）の
+            うち、min_len以上のリテラルを1つも持たない分岐が1つでもあると
+            False になる（＝その分岐はどんな文字列断片にも頼らず一致し得る
+            ため、「リテラルが無ければ不一致」という前提が崩れる）。
+            Falseの場合、呼び出し側は事前フィルタを使わず常時検査すること。
+    """
+    m = re.match(r'^\(\?[a-zA-Z]+\)', pattern)
+    body = pattern[m.end():] if m else pattern
+    anchors, cur, seg_runs = [], [], []
+    safe = True
+
+    def _flush_run():
+        if cur:
+            r = "".join(cur)
+            cur.clear()
+            if len(r) >= min_len:
+                seg_runs.append(r)
+
+    def _flush_segment():
+        nonlocal safe
+        _flush_run()
+        if not seg_runs:
+            safe = False
+        else:
+            anchors.append(max(seg_runs, key=len))
+        seg_runs.clear()
+
+    i, n = 0, len(body)
+    while i < n:
+        c = body[i]
+        if c == "\\" and i + 1 < n:
+            nc = body[i + 1]
+            if nc == "x" and i + 3 < n and re.match(r'[0-9a-fA-F]{2}', body[i + 2:i + 4]):
+                try:
+                    cur.append(chr(int(body[i + 2:i + 4], 16)))
+                except ValueError:
+                    pass
+                i += 4
+                continue
+            if nc in _LITERAL_ESCAPES:
+                cur.append(nc)
+                i += 2
+                continue
+            # \s \d \w \b 等のメタ文字クラスはリテラルではないため区切りとする
+            _flush_run()
+            i += 2
+            continue
+        if c == "|":
+            _flush_segment()
+            i += 1
+            continue
+        if c in ".^$*+?()[]{}":
+            _flush_run()
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    _flush_segment()
+    return anchors, safe
+
+
+_AC_CI = None   # 大文字小文字を区別しない索引（(?i)付きシグネチャ用）
+_AC_CS = None   # 大文字小文字を区別する索引
+_AC_ALWAYS: set = set()  # 有効なリテラルが抽出できず、常に検査対象にするインデックス
+
+
+def _build_ac_index(sigs: list) -> None:
+    global _AC_CI, _AC_CS, _AC_ALWAYS
+    _AC_ALWAYS = set()
+    if not _HAS_AC:
+        _AC_CI = None
+        _AC_CS = None
+        return
+    ci_map: dict = {}
+    cs_map: dict = {}
+    for idx, sig in enumerate(sigs):
+        pat = sig.get("pattern_str", "")
+        is_ci = bool(re.match(r'^\(\?[a-zA-Z]*i', pat))
+        runs, safe = _extract_literal_runs(pat)
+        if not runs or not safe:
+            _AC_ALWAYS.add(idx)
+            continue
+        target_map = ci_map if is_ci else cs_map
+        for r in runs:
+            r = r.lower() if is_ci else r
+            if not r:
+                continue
+            # パターンはUTF-8バイト列にエンコードしてコンパイルしている(bin payload照合のため)。
+            # 索引のキーも同じバイト表現にしないと、日本語等の非ASCII文字が
+            # 一致しなくなる（latin-1でバイト列をデコードした探索対象と揃える）。
+            key = r.encode("utf-8", errors="ignore").decode("latin-1")
+            if not key:
+                continue
+            target_map.setdefault(key, set()).add(idx)
+
+    def _mk(automaton_map: dict):
+        if not automaton_map:
+            return None
+        a = _ahocorasick.Automaton()
+        for key, idxset in automaton_map.items():
+            a.add_word(key, idxset)
+        a.make_automaton()
+        return a
+
+    _AC_CI = _mk(ci_map)
+    _AC_CS = _mk(cs_map)
+
+
+def _ac_candidates(targets: list):
+    """Aho-Corasick索引から候補シグネチャのインデックス集合を返す。
+    索引が無ければNoneを返し、呼び出し側は全件走査にフォールバックする。"""
+    if not _HAS_AC or (_AC_CI is None and _AC_CS is None):
+        return None
+    cands = set(_AC_ALWAYS)
+    for tgt in targets:
+        # pyahocorasickの索引はstrキーのため、バイト列は1バイト=1コードポイントで
+        # 可逆なlatin-1でデコードして照合する（utf-8だと不正バイト列で失敗し得る）。
+        text = tgt.decode("latin-1")
+        if _AC_CS is not None:
+            for _, idxset in _AC_CS.iter(text):
+                cands |= idxset
+        if _AC_CI is not None:
+            for _, idxset in _AC_CI.iter(text.lower()):
+                cands |= idxset
+    return cands
+
+
 _IPS_SIGNATURES = _load_ips_signatures()
+_build_ac_index(_IPS_SIGNATURES)
 
 
 def reload_ips_signatures() -> int:
     """シグネチャ定義を再読み込みする（更新後に呼ぶ）。読み込んだ件数を返す。"""
     global _IPS_SIGNATURES
     _IPS_SIGNATURES = _load_ips_signatures()
+    _build_ac_index(_IPS_SIGNATURES)
     return len(_IPS_SIGNATURES)
 
 
@@ -700,27 +859,43 @@ def scan_ips_signatures(payload: bytes, ctx: dict | None = None) -> list:
     except Exception:
         decoded = chunk
     text_targets = [chunk] if decoded == chunk else [chunk, decoded]
+
+    # 取り込んだSnort/Suricataルールで構造的に照合できるものは、ルールエンジンで
+    # 無条件に（Aho-Corasick事前フィルタを通さず）照合する。事前フィルタの安全性は
+    # 「正規表現検索」を前提にしており、ポート/向き/バッファ指定を伴うルール照合には
+    # そのまま使えないため。
     _rule_payload = payload[:65535]
     _rule_bufs = None
     for sig in _IPS_SIGNATURES:
-        if sig.get("snort") is not None:
-            try:
-                if _rule_bufs is None:
-                    _rule_bufs = _snort_engine.packet_buffers(_rule_payload, ctx)
-                _r = _snort_engine.match_rule(sig["snort"], _rule_payload, ctx, bufs=_rule_bufs)
-            except Exception:
-                _r = None
-            if _r:
-                _unsup = sig["snort"].get("unsupported", [])
-                hits.append({
-                    "sig_id": sig["id"], "category": sig["cat"], "severity": sig["sev"],
-                    "matched": _r["matched"], "cve": sig.get("cve", ""),
-                    "description": sig.get("desc", ""),
-                    "recommended_action": sig.get("action", ""), "reference": sig.get("ref", ""),
-                    "engine": "rule", "buffer": _r["buffer"],
-                    "partial": bool(_unsup), "ignored_conditions": _unsup[:6],
-                })
+        if sig.get("snort") is None:
             continue
+        try:
+            if _rule_bufs is None:
+                _rule_bufs = _snort_engine.packet_buffers(_rule_payload, ctx)
+            _r = _snort_engine.match_rule(sig["snort"], _rule_payload, ctx, bufs=_rule_bufs)
+        except Exception:
+            _r = None
+        if _r:
+            _unsup = sig["snort"].get("unsupported", [])
+            hits.append({
+                "sig_id": sig["id"], "category": sig["cat"], "severity": sig["sev"],
+                "matched": _r["matched"], "cve": sig.get("cve", ""),
+                "description": sig.get("desc", ""),
+                "recommended_action": sig.get("action", ""), "reference": sig.get("ref", ""),
+                "engine": "rule", "buffer": _r["buffer"],
+                "partial": bool(_unsup), "ignored_conditions": _unsup[:6],
+            })
+
+    # 残り（snortルールを持たない、またはコンパイル失敗した）シグネチャは、
+    # 従来どおりAho-Corasick事前フィルタで絞り込んでから正規表現照合する。
+    ac_targets = text_targets if is_text else [chunk]
+    candidates = _ac_candidates(ac_targets)
+    indices = range(len(_IPS_SIGNATURES)) if candidates is None else sorted(candidates)
+
+    for i in indices:
+        sig = _IPS_SIGNATURES[i]
+        if sig.get("snort") is not None:
+            continue  # ルールエンジンで既に判定済み
         if sig.get("bin"):
             targets = [chunk]
         elif is_text:
@@ -740,6 +915,123 @@ def scan_ips_signatures(payload: bytes, ctx: dict | None = None) -> list:
                 "recommended_action": sig.get("action", ""), "reference": sig.get("ref", ""),
             })
     return hits
+
+
+def analyze_pcap_lite(data: bytes) -> dict:
+    """
+    analyze_pcap()の軽量サブセット版。IPS/IDSシグネチャ照合（SQLi/Webシェル/
+    スキャナーUA＝sqlmap・nuclei・zgrab等）と、横断スキャン検知（1送信元が
+    同一ポートへ多数の宛先に接続＝ワーム拡散/zgrab2型の大規模スキャンに共通する
+    挙動）・単純なポートスキャン検知だけを行う。
+
+    TLS/DNS/ICMP/DHCP/OSPF等の解析は一切行わないため、analyze_pcap()よりCPU/
+    メモリ消費が大幅に少ない。Cisco IR1101等、リソースが限られたルーター上の
+    アプリホスティング（Guest Shell/IOx）環境での実行を想定。
+
+    Returns dict:
+        ips_alerts        シグネチャ型IPS検知一覧（analyze_pcap()と同じ形式）
+        worm_propagation  横断スキャン検知（同一ポート・多数宛先）
+        scan_patterns     単純なポートスキャン検知（1送信元・多数ポート）
+        total_packets     解析パケット数
+        error             str | None
+    """
+    result = {
+        "ips_alerts": [], "worm_propagation": [], "scan_patterns": [],
+        "total_packets": 0, "error": None,
+    }
+    try:
+        reader, _ = _open_capture(data)
+    except Exception as e:
+        result["error"] = f"ファイル読み込みエラー: {e}"
+        return result
+
+    syn_sent: dict[tuple, float] = {}
+    horiz_scan: dict[tuple, set] = defaultdict(set)
+    ips_hits: dict[tuple, dict] = {}
+
+    def _record_ips(src, dst, sp, dp, payload, ts):
+        for sig in scan_ips_signatures(payload):
+            key = (src, dst, dp, sig["sig_id"])
+            entry = ips_hits.get(key)
+            if entry is None:
+                ips_hits[key] = {
+                    "protocol": "TCP", "src": src, "dst": dst,
+                    "src_port": sp, "dst_port": dp,
+                    "sig_id": sig["sig_id"], "category": sig["category"],
+                    "severity": sig["severity"], "matched": sig["matched"],
+                    "cve": sig.get("cve", ""), "description": sig.get("description", ""),
+                    "recommended_action": sig.get("recommended_action", ""),
+                    "reference": sig.get("reference", ""),
+                    "count": 1, "first_seen": _ts_str(ts),
+                }
+            else:
+                entry["count"] += 1
+
+    try:
+        for ts, raw_pkt in reader:
+            result["total_packets"] += 1
+            try:
+                eth = dpkt.ethernet.Ethernet(raw_pkt)
+            except Exception:
+                continue
+            if not isinstance(eth.data, dpkt.ip.IP):
+                continue
+            ip = eth.data
+            if not isinstance(ip.data, dpkt.tcp.TCP):
+                continue
+
+            src = _ip_str(ip.src)
+            dst = _ip_str(ip.dst)
+            tcp = ip.data
+            flags = tcp.flags
+            sport, dport = tcp.sport, tcp.dport
+            is_syn = bool(flags & dpkt.tcp.TH_SYN)
+            is_ack = bool(flags & dpkt.tcp.TH_ACK)
+
+            if is_syn and not is_ack:
+                syn_sent[(src, dst, sport, dport)] = ts
+                horiz_scan[(src, dport)].add(dst)
+
+            if len(tcp.data) > 0:
+                _record_ips(src, dst, sport, dport, bytes(tcp.data), ts)
+    except Exception as e:
+        result["error"] = f"解析エラー: {e}"
+        return result
+
+    _sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    result["ips_alerts"] = sorted(
+        ips_hits.values(), key=lambda x: (_sev_rank.get(x["severity"], 9), -x["count"]))
+
+    for (src, dport), dsts in horiz_scan.items():
+        if len(dsts) >= 10:
+            _worm_port = dport in _WORM_TARGET_PORTS
+            _sev = "critical" if (_worm_port and len(dsts) >= 20) else "high" if _worm_port else "medium"
+            _pname = _WORM_TARGET_PORTS.get(dport, "")
+            result["worm_propagation"].append({
+                "src": src, "dst_port": dport, "port_name": _pname,
+                "distinct_dsts": len(dsts), "severity": _sev,
+                "detail": f"{src} が ポート{dport}"
+                          + (f"({_pname})" if _pname else "")
+                          + f" へ {len(dsts)}個の異なる宛先に接続"
+                            " — ワーム横展開/大規模スキャン(zgrab2等)の可能性",
+            })
+    result["worm_propagation"].sort(key=lambda x: x["distinct_dsts"], reverse=True)
+
+    _scan_ports_by_src: dict = {}
+    for (src, dst, sp, dp) in syn_sent:
+        _scan_ports_by_src.setdefault(src, set()).add(dp)
+    for src, ports in _scan_ports_by_src.items():
+        if len(ports) >= 8:
+            result["scan_patterns"].append({
+                "type": "port_scan",
+                "severity": "high" if len(ports) >= 30 else "medium",
+                "src": src,
+                "detail": f"{src} から {len(ports)} 個の異なるポートへ接続要求 — ポートスキャンの可能性",
+            })
+    result["scan_patterns"].sort(
+        key=lambda x: (0 if x["severity"] == "high" else 1), reverse=False)
+
+    return result
 
 
 def scan_yara_file(data: bytes) -> list:
@@ -2101,6 +2393,8 @@ def analyze_pcap(data: bytes) -> dict:
         session_id_correlations  同一ID値が複数フローにまたがって出現した突き合わせ結果
                             （プロトコル不明通信 + HTTPのCookie/ヘッダーの両方が対象）
         ctf_flag_hits       flag{...}パターン/Base64らしき文字列の検出結果（CTF向け）
+        deception_alerts    おとりホスト(decoy_hosts.json)への/からの通信検知（未設定なら空）
+        accessed_domains    アクセス先ドメイン一覧（DNS/TLS-SNI/QUIC-SNIから収集、件数降順）
         total_packets       int
         capture_start / capture_end  str
         error               str | None
@@ -2117,6 +2411,8 @@ def analyze_pcap(data: bytes) -> dict:
         "dns_tunneling": [],
         "icmp_exfil": [],
         "ips_alerts": [],
+        "deception_alerts": [],
+        "accessed_domains": [],
         "worm_propagation": [],
         "lateral_movement_techniques": [],
         "beaconing": [],
@@ -2172,6 +2468,8 @@ def analyze_pcap(data: bytes) -> dict:
     syn_ack_received: set            = set()
     zero_win_count: dict[tuple, int] = defaultdict(int)
     ip_frag_count:  dict[tuple, int] = defaultdict(int)
+    # デセプション(おとりホスト)検知: (src, dst, decoy_ip) -> {count, first_ts}
+    decoy_hits: dict[tuple, dict] = {}
     # TCPウィンドウ制御の原因切り分け用
     # rwnd(受信ウィンドウ)の縮小トレンド: 受信側NIC/CPU/アプリの処理遅延を示す早期兆候
     # （0に達する前の"じわじわ縮小"を捉える。scale係数は接続内で一定のため比率比較で十分）
@@ -2388,6 +2686,18 @@ def analyze_pcap(data: bytes) -> dict:
                 ip  = eth.data
                 src = _ip_str(ip.src)
                 dst = _ip_str(ip.dst)
+
+                # デセプション: おとりホスト宛/おとりホスト発の通信は
+                # 正規利用では発生し得ないため、検知されれば即侵害シグナルとして扱う。
+                if _deception.is_configured():
+                    _decoy_meta = _deception.lookup(dst) or _deception.lookup(src)
+                    if _decoy_meta is not None:
+                        _decoy_ip = dst if _deception.lookup(dst) else src
+                        _dk = (src, dst, _decoy_ip)
+                        _dh = decoy_hits.setdefault(_dk, {
+                            "count": 0, "first_ts": ts, "label": _decoy_meta.get("label", ""),
+                        })
+                        _dh["count"] += 1
 
                 # GeoIP: 外部（非プライベート）IPを送信元・宛先別に記録
                 if not _is_private_ip(src):
@@ -3240,6 +3550,18 @@ def analyze_pcap(data: bytes) -> dict:
                     "count": 1, "description": desc,
                 })
 
+    # デセプション(おとりホスト)検知の確定
+    for (_src, _dst, _decoy_ip), _dh in decoy_hits.items():
+        _label = f"（{_dh['label']}）" if _dh["label"] else ""
+        result["deception_alerts"].append({
+            "src": _src, "dst": _dst, "decoy_ip": _decoy_ip,
+            "severity": "critical", "packet_count": _dh["count"],
+            "timestamp": _ts_str(_dh["first_ts"]),
+            "detail": f"{_src} → {_dst}: おとりホスト{_decoy_ip}{_label}への通信を検知"
+                      f"（{_dh['count']}パケット）— 正規利用では発生し得ないため侵害の可能性が極めて高い",
+        })
+    result["deception_alerts"].sort(key=lambda x: x["packet_count"], reverse=True)
+
     # ポートスキャン / DDoS(SYNフラッド) の兆候検出
     # ・ポートスキャン: 単一送信元IPが多数の異なる宛先ポートへSYNを送信
     # ・SYNフラッド/DDoS: 単一の宛先(IP:ポート)へ多数の送信元IPからSYN未応答が集中
@@ -4045,6 +4367,10 @@ def analyze_pcap(data: bytes) -> dict:
         r["score"] += points
         r["factors"].append(factor)
 
+    for da in result["deception_alerts"]:
+        # おとりホストへの接触は「触れるはずのない場所に触れた」という事実そのものが
+        # 根拠のため、他の検知より大幅に重く配点し、1件でもほぼ確実に重大域へ入れる。
+        _add_risk(da["src"], 70, f"おとりホスト接触:{da['decoy_ip']}")
     for a in result["ips_alerts"]:
         _pts = {"critical": 40, "high": 25, "medium": 12, "low": 5}.get(a["severity"], 5)
         _add_risk(a["src"], _pts, f"IPS検知:{a['category']}")
@@ -4112,6 +4438,15 @@ def analyze_pcap(data: bytes) -> dict:
         # アジア優勢・同数・地域判定不能（汎用TLDのみ）は日本語を既定（日本向けツールのため）
         result["suggested_lang"] = "ja"
     result["region_hint"] = {"asian_domains": _asian, "western_domains": _western}
+
+    # アクセス先ドメイン一覧（DNS/TLS-SNI/QUIC-SNIから収集）を外部公開用に整形。
+    # サイト統計・継続監視用途（site_stats.py等）で使う。
+    for _dom, _info in accessed_domains.items():
+        result["accessed_domains"].append({
+            "domain": _dom, "clients": sorted(_info["clients"])[:10],
+            "count": _info["count"], "via": sorted(_info["via"]),
+        })
+    result["accessed_domains"].sort(key=lambda x: x["count"], reverse=True)
 
     # ── 脅威インテリジェンス照合（abuse.ch等の既知C2/マルウェアIP・ドメイン） ──
     try:
@@ -6118,6 +6453,7 @@ _ATTACK_FIELD_MAP = {
     "ja3_reuse":               [("T1071", "Application Layer Protocol")],
     "tls_anomalies":           [("T1573", "Encrypted Channel")],
     "vpn_tunnel_detections":   [("T1572", "Protocol Tunneling")],
+    "deception_alerts":        [("T1018", "Remote System Discovery")],
 }
 
 # IPSシグネチャID(先頭一致) → 技術ID+技術名。より具体的なものを先に判定する。
@@ -6131,11 +6467,27 @@ _ATTACK_SIGID_PREFIX_MAP = [
     ("SCAN-TOOL-UA",   [("T1595", "Active Scanning")]),
 ]
 
+# YARAルール名 → 技術ID+技術名。yara_rules/builtin.yar の各ルールに対応（ベストエフォート）。
+# EICAR_Test_String はAV動作確認用の無害な文字列のため技術マッピング対象外。
+_YARA_RULE_ATTACK_MAP = {
+    "Mimikatz_Indicators":          [("T1003", "OS Credential Dumping")],
+    "PowerShell_Obfuscation":       [("T1059.001", "Command and Scripting Interpreter: PowerShell")],
+    "Webshell_PHP_Eval_Chain":      [("T1505.003", "Server Software Component: Web Shell")],
+    "CobaltStrike_Default_NamedPipe": [("T1021.002", "Remote Services: SMB/Windows Admin Shares"),
+                                        ("T1071", "Application Layer Protocol")],
+    "UPX_Packed_Binary":            [("T1027.002", "Obfuscated Files or Information: Software Packing")],
+    "Generic_Reverse_Shell_Snippet": [("T1059", "Command and Scripting Interpreter")],
+}
 
-def generate_attack_navigator_layer(result: dict, layer_name: str = "pcap解析結果") -> dict:
+
+def generate_attack_navigator_layer(result: dict, layer_name: str = "pcap解析結果",
+                                     email_scan_results: list = None) -> dict:
     """
     analyze_pcap()の結果をMITRE ATT&CK Navigatorレイヤー(v4.5 JSON)に変換する。
     https://github.com/mitre-attack/attack-navigator にそのまま読み込める。
+
+    email_scan_results: scan_email_attachments()の戻り値（省略可）。添付ファイルの
+    YARA検知（verdictsの "YARA:<ルール名>"）も技術マッピング対象に含める。
     """
     techniques: dict = {}  # technique_id -> {"name", "count", "comments": set}
 
@@ -6167,6 +6519,18 @@ def generate_attack_navigator_layer(result: dict, layer_name: str = "pcap解析�
                 for tid, name in mappings:
                     _add(tid, name, alert.get("category", sig_id))
                 break
+
+    for mail in (email_scan_results or []):
+        for verdict in mail.get("verdicts", []) or []:
+            vtype = verdict.get("type", "")
+            if not vtype.startswith("YARA:"):
+                continue
+            rule = vtype[len("YARA:"):]
+            mappings = _YARA_RULE_ATTACK_MAP.get(rule)
+            if not mappings:
+                continue
+            for tid, name in mappings:
+                _add(tid, name, f"添付ファイル({mail.get('filename','')}): YARA一致 {rule}")
 
     layer_techniques = [
         {

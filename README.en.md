@@ -23,6 +23,8 @@ No real hardware? Try every feature instantly with the built-in **Demo Simulator
 >
 > 🗺️ **Diagrams of what packet captures and received syslog can do: [docs/pcap-syslog-capabilities.en.md](docs/pcap-syslog-capabilities.en.md)** (slides: [English](docs/slides/pcap-syslog-capabilities.en.pptx) / [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx); explainer video, Japanese narration: [how pcap analysis works](docs/videos/pcap-analysis-explainer.mp4))
 
+> 🎬 **A 2 min 42 s walkthrough of how pcap analysis works: [docs/videos/pcap-analysis-explainer.mp4](docs/videos/pcap-analysis-explainer.mp4)** (Japanese narration; see [docs/videos/README.md](docs/videos/README.md))
+
 If you find this useful, a ⭐ **Star** would be greatly appreciated.
 
 ## What it does (overview)
@@ -60,12 +62,15 @@ Choose your AI analysis engine from **Gemini / Groq (free tier available) / Clau
 - **🎯 Detected attack summary**: cross-tabulates tags from FortiGate/Palo Alto UTM/IPS logs into detection counts per attack category, blocked/unblocked status, and attacker source IPs
 - SNMP Trap receiving + SNMP polling (throughput delta calculation, 64-bit counter support, threshold monitoring)
 - Quality checks on AI analysis output (LLM-as-a-Judge)
-- **🛡️ IPS/IDS-style inspection**: signature-based (1,600+ rules; imported Snort/Suricata rules are evaluated with their ports, direction and content positions), anomaly-based (port scans incl. SYN, FIN/NULL/Xmas and UDP, ping/ARP sweeps, DDoS, DNS tunneling, **vulnerability scanning**), and behavior-based (8 lateral-movement techniques = PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer, C2 beaconing, data exfiltration, TLS metadata anomalies such as no SNI or a known-bad JA3) detections plus threat-intel matching, all rolled up into a per-host risk score
+- **🛡️ IPS/IDS-style inspection**: signature-based (1,600+ rules; imported Snort/Suricata rules are evaluated with their ports, direction and content positions, pre-filtered with an Aho-Corasick index for fast matching), anomaly-based (port scans incl. SYN, FIN/NULL/Xmas and UDP, ping/ARP sweeps, DDoS, DNS tunneling, **vulnerability scanning**), and behavior-based (8 lateral-movement techniques = PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer, C2 beaconing, data exfiltration, TLS metadata anomalies such as no SNI or a known-bad JA3) detections plus threat-intel matching, all rolled up into a per-host risk score. Each finding adds weighted points by type and severity (e.g. critical IPS hit = 40, high = 25; port scan = 20; C2 beaconing = 25) to its source host, capped at 100, and classified into four levels (critical/high/medium/low) — surfacing hosts where several individually-minor signals add up
 - **📧 Email phishing / ransomware-delivery detection**: inspects attachments (EICAR/executables/macros/typical ransom-note filenames/encrypted-file naming patterns), headers (urgency-driven subject lines, From/Reply-To mismatches, display-name spoofing), and body links (brand impersonation, URL shorteners, punycode, raw IP links)
 - **🌐 Traffic visibility**: GeoIP (watchlist countries), ASN/cloud-provider identification, TLS-over-non-standard-port detection (proxy tunneling/port disguising), JA3/JA3S and [JA4/JA4S](https://github.com/FoxIO-LLC/ja4) (JA3's successor) TLS fingerprinting, QUIC/HTTP3 SNI extraction (RFC 9001 Initial-key derivation), WireGuard/OpenVPN detection
 - **🧬 YARA rule scanning**: scans email attachments and files extracted from pcaps against YARA rules (supports importing community-published rulesets)
 - **🗺️ MITRE ATT&CK Navigator export**: maps detection results to ATT&CK Enterprise Matrix technique IDs and exports a Navigator-ready layer JSON
 - **🚨 Threat intelligence**: matches traffic destinations against known-bad IPs/domains from abuse.ch (Feodo Tracker/URLhaus/ThreatFox) and the CINS Army List
+- **🍯 Deception (decoy host) detection**: flags any traffic to/from unused IPs registered locally in `decoy_hosts.json` (sample at `decoy_hosts.example.json`). Since legitimate use never touches a decoy, a single hit immediately pushes that host's risk score into the critical range
+- **📡 Site statistics & continuous monitoring (e.g. for a Raspberry Pi)**: `site_stats.py` accumulates, in SQLite, per-destination (domain/IP) contact counts, GeoIP country, ASN/cloud provider, and threat-intel matches seen by `realtime_ids.py`'s live capture, and periodically exports them to CSV/JSON. A site is flagged "problem" if it matches threat intelligence, communicates with a watchlist country, or triggers an IPS detection
+- **🪶 Lightweight analysis mode**: `analyze_pcap_lite()` (`realtime_ids.py --lite`) limits analysis to IPS/IDS signature matching (SQLi, etc.) and cross-host scan detection (large-scale scans like zgrab2, port scans). Skipping TLS/DNS parsing makes it far faster and lighter on memory than the full analyzer, for underpowered devices such as a Cisco IR1101's app-hosting environment
 - Device config registration (interface/routing settings as a baseline reference). **FortiGate also supports AI config review** (security concerns, SSL inspection settings, etc.)
 - **📊 Access analytics**: self-hosted visitor count / country breakdown (no IP addresses stored, optional Google Sheets integration)
 - Vendor-specific recommended-settings library
@@ -276,6 +281,10 @@ syslog-analyzer/
 ├── demo_simulator.py       # Demo data generation (syslog/NetFlow/pcap)
 ├── threat_log_summary.py   # Attack-category summary aggregation for UTM/IPS logs
 ├── threat_intel.py         # Threat-intel matching (abuse.ch, etc.)
+├── deception.py            # Deception (decoy host) detection
+├── site_stats.py           # Accumulates destination site stats, exports CSV/JSON (used by realtime_ids.py)
+├── realtime_ids.py         # Live-capture standing IDS (Windows/Linux/macOS; good fit for a Raspberry Pi)
+├── decoy_hosts.example.json # Sample decoy-host definitions (real config lives locally in decoy_hosts.json)
 ├── geoip.py                # GeoIP (watchlist countries) lookup
 ├── asn.py                  # ASN/cloud/ISP identification
 ├── ai_service_domains.py   # SNI/hostname identification for generative-AI services
