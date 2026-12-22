@@ -19,6 +19,8 @@ FortiGate/Palo Alto/CiscoなどのUTM/IPSログから侵入検知・マルウェ
 > 📘 **使い方の詳細は [docs/使い方ガイド.md](docs/使い方ガイド.md) を参照してください。**
 > 各タブの操作、パケット解析・CTF機能、Slack通知、AIエンジンの選び方などをまとめています。
 
+> 🎬 **pcap解析のしくみを2分42秒で解説した動画: [docs/videos/pcap-analysis-explainer.mp4](docs/videos/pcap-analysis-explainer.mp4)**（日本語ナレーション、詳細は[docs/videos/README.md](docs/videos/README.md)）
+
 役に立ったら ⭐ **Star** をいただけると嬉しいです。
 
 ## できること（概要）

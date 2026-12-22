@@ -19,6 +19,8 @@ No real hardware? Try every feature instantly with the built-in **Demo Simulator
 > 📘 **For detailed usage, see [docs/使い方ガイド.md](docs/使い方ガイド.md)** (Japanese only for now).
 > It covers each tab's operations, packet analysis/CTF features, Slack notifications, and how to choose an AI engine.
 
+> 🎬 **A 2 min 42 s walkthrough of how pcap analysis works: [docs/videos/pcap-analysis-explainer.mp4](docs/videos/pcap-analysis-explainer.mp4)** (Japanese narration; see [docs/videos/README.md](docs/videos/README.md))
+
 If you find this useful, a ⭐ **Star** would be greatly appreciated.
 
 ## What it does (overview)
