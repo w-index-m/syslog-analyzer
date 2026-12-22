@@ -17,6 +17,8 @@ for d in (SCENES_DIR, AUDIO_DIR, CLIPS_DIR, SEGMENTS_DIR):
 with open(os.path.join(BASE, "scene_template.html"), encoding="utf-8") as f:
     TEMPLATE = f.read()
 
+PIPER_MODEL = os.path.join(BASE, "piper_voices", "en_US-lessac-medium.onnx")
+
 
 def ffprobe_duration(path):
     out = subprocess.run(
@@ -33,9 +35,8 @@ def main():
         print(f"=== scene {i}: {title} ===")
         audio_path = os.path.join(AUDIO_DIR, f"scene{i:02d}.wav")
         subprocess.run(
-            ["espeak-ng", "-v", "en-us", "-s", "165", "-p", "35", "-g", "6",
-             "-w", audio_path, narration],
-            check=True,
+            ["piper", "--model", PIPER_MODEL, "--output_file", audio_path],
+            input=narration, text=True, check=True, capture_output=True,
         )
         audio_dur = ffprobe_duration(audio_path)
         print(f"  narration duration: {audio_dur:.2f}s")

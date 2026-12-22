@@ -6,8 +6,10 @@ Reproducible, fully offline pipeline used to render
 
 ## Requirements
 
-- `espeak-ng` (narration, offline TTS — no network calls; quality is
-  noticeably more robotic than the Japanese video's VOICEVOX narration)
+- [`piper`](https://github.com/OHF-Voice/piper1-gpl) (`pip install piper-tts`) — neural
+  TTS, runs fully offline once its voice model is downloaded. This repo uses
+  `en_US-lessac-medium`; the `.onnx` + `.onnx.json` pair is not committed here
+  (~63 MB) — download it once into `piper_voices/` (see below).
 - Node.js with `playwright` installed (Chromium) — renders each scene as a
   1920×1080 video by loading an HTML/CSS page and recording it, so the
   animations are genuine, not a static-image slideshow
@@ -18,7 +20,7 @@ Reproducible, fully offline pipeline used to render
 1. `scenes_data.py` holds the narration text and the HTML body for each of
    the 10 scenes (kept in sync with `pcap-analysis-explainer.en-script.md`).
 2. `build.py` orchestrates, per scene:
-   - synthesizes narration with `espeak-ng` and measures its duration
+   - synthesizes narration with `piper` and measures its duration
    - injects the scene's HTML into `scene_template.html`
    - calls `render_scene.js` to record that page with Playwright for
      `lead-in + narration + tail` seconds
@@ -29,17 +31,24 @@ Reproducible, fully offline pipeline used to render
 ## Regenerating
 
 ```bash
-apt-get install -y espeak-ng ffmpeg
+pip install piper-tts
+mkdir -p piper_voices
+curl -sL -o piper_voices/en_US-lessac-medium.onnx \
+  "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+curl -sL -o piper_voices/en_US-lessac-medium.onnx.json \
+  "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+
+apt-get install -y ffmpeg
 npm install playwright   # or point render_scene.js at an existing install
 python3 build.py
 ```
 
 ## Known limitations (see the script's own notes for more)
 
-- Narration is `espeak-ng`, not a natural-sounding voice — there was no
-  network-reachable TTS service available when this was built (gTTS, which
-  needs `translate.google.com`, was blocked by this environment's network
-  policy).
+- An earlier version of this pipeline used `espeak-ng` for narration, which
+  sounded noticeably choppy/robotic. It has been replaced with `piper`
+  (neural TTS), which is much smoother, but it is still a synthesized voice,
+  not the Japanese video's VOICEVOX quality.
 - No background music — none was available to use, and nothing has been
   synthesized or sourced to stand in for it.
 - Visuals are original CSS/HTML motion graphics built for this video, not a
