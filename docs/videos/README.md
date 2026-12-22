@@ -24,12 +24,14 @@
 python3 docs/videos/story_pcap.py story.pcap
 ```
 
-**英語版について:** 動画本体はまだ無く、ナレーション原稿（英訳・画面構成案）のみ
-[pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md) として用意しています。
-映像制作用の素材・英語TTS・動画編集パイプラインが揃い次第、実際の動画化を行う想定です。
+**英語版:** [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) … 2分50秒・1920×1080。
+ナレーション原稿は[pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md)、
+制作パイプライン（オフラインTTS: espeak-ng・PlaywrightでのCSSアニメーション収録・ffmpeg結合）は
+[en-build/](en-build/)に置いています。ナレーションの自然さは日本語版（VOICEVOX）には及ばず、
+BGMも無い点に注意してください（詳細は`en-build/README.md`）。
 
 ---
 
 **English:** [pcap-analysis-explainer.mp4](pcap-analysis-explainer.mp4) is a 2 min 42 s walkthrough (Japanese narration by VOICEVOX:冥鳴ひまり) of how `analyze_pcap()` goes from reading a pcap to detections and per-host risk scores, using synthetic packets. The numbers on screen match what `analyze_pcap()` returns for the same synthetic pcap; `docs/videos/story_pcap.py` rebuilds it and prints the results.
 
-**English version status:** no video yet — only a narration script/storyboard is ready, at [pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md). Producing the actual video still needs visual assets, an English TTS voice, and a video editing/rendering pipeline (see the script's own notes).
+**English version:** [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) (2 min 50 s, 1920×1080). The narration script is at [pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md); the fully offline build pipeline (espeak-ng narration, Playwright-recorded CSS animation per scene, ffmpeg assembly) is under [en-build/](en-build/). The narration is noticeably more robotic than the Japanese video's VOICEVOX voice, and there is no background music — see `en-build/README.md` for details.
