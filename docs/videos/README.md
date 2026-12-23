@@ -33,6 +33,55 @@ ffmpegで合成した著作権フリーのアンビエントBGM・ffmpeg結合�
 
 ---
 
+## パケットキャプチャ解析 深掘り（実装済み機能の詳解）
+
+[pcap-analysis-deep-dive.ja.mp4](pcap-analysis-deep-dive.ja.mp4) … 3分29秒・1920×1080・日本語ナレーション（Piperニューラルtts）とBGMつき
+
+上の解説動画がツール全体の入口なのに対し、こちらは**パケットキャプチャ解析（`pcap_analyzer.py`）だけに絞って**、
+ある程度ネットワーク・セキュリティに詳しい人向けに、実装済みの機能をより詳しく紹介します。
+
+1. タイトル
+2. シグネチャ検知（daffainfo/suricata-rules由来の1,200件超のルール・Aho-Corasick事前フィルタで約20〜30倍高速化）
+3. 挙動ベース検知はツールを問わない（Nikto/Nucleiだけでなく、Strix/CairnのようなAI自律ペンテストやzgrab2も同じ挙動パターンで検知）
+4. 複数パケットにまたがるパターン（横展開8手口・C2ビーコニング・DNSトンネリング）
+5. デセプション（おとりホスト）検知（1回のアクセスでリスクスコア+70点）
+6. HTTPアプリケーション応答時間の計測（TCPフロー単位でFIFO対応付け、HTTPSは対象外）
+7. 複数キャプチャ地点をまたいだE2E相関（トレースIDでクライアント→LB→APサーバー→DBをつなぎ合わせ、最も遅いホップを特定）
+8. 検知結果をホスト単位のリスクスコアに集約
+9. MITRE ATT&CK Navigatorへの出力とAI診断
+10. CTF・フォレンジック機能
+11. まとめ
+
+画面の数値・アドレス・ドメインはすべて説明用の合成データです。ナレーション原稿は
+[pcap-analysis-deep-dive.ja-script.md](pcap-analysis-deep-dive.ja-script.md)、
+制作パイプラインは[deep-dive-build/](deep-dive-build/)に置いています（詳細は`deep-dive-build/README.md`）。
+
+**英語版:** [pcap-analysis-deep-dive.en.mp4](pcap-analysis-deep-dive.en.mp4) … 2分48秒・1920×1080・BGMつき。
+ナレーション原稿は[pcap-analysis-deep-dive.en-script.md](pcap-analysis-deep-dive.en-script.md)。
+構成は日本語版の11項目と1対1で対応しています。
+
+---
+
 **English:** [pcap-analysis-explainer.mp4](pcap-analysis-explainer.mp4) is a 2 min 42 s walkthrough (Japanese narration by VOICEVOX:冥鳴ひまり) of how `analyze_pcap()` goes from reading a pcap to detections and per-host risk scores, using synthetic packets. The numbers on screen match what `analyze_pcap()` returns for the same synthetic pcap; `docs/videos/story_pcap.py` rebuilds it and prints the results.
 
 **English version:** [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) (2 min 5 s, 1920×1080, with background music). The narration script is at [pcap-analysis-explainer.en-script.md](pcap-analysis-explainer.en-script.md); the fully offline build pipeline (Piper neural-TTS narration, Playwright-recorded CSS animation per scene, an ffmpeg-synthesized royalty-free ambient track, ffmpeg assembly) is under [en-build/](en-build/) — see `en-build/README.md` for details. Its content maps one-to-one onto the Japanese video's 9 points above, but the visuals are original motion graphics built for this video, not a recreation of the Japanese video's actual footage.
+
+---
+
+## Packet capture analysis deep dive (a detailed walkthrough of what's implemented)
+
+[pcap-analysis-deep-dive.en.mp4](pcap-analysis-deep-dive.en.mp4) … 2 min 48 s, 1920×1080, with Piper neural-TTS narration and background music.
+
+Unlike the overview video above, this one **focuses specifically on the packet-capture analysis engine**
+(`pcap_analyzer.py`) and is aimed at viewers with some networking/security background. It covers 11
+points: signature detection at scale (1,200+ rules from daffainfo/suricata-rules, ~20–30x faster via an
+Aho-Corasick pre-filter), why behavior-based detection catches AI autonomous pentest tools (Strix/Cairn)
+and mass scanners (zgrab2) the same way it catches classic scanners, multi-packet patterns (lateral
+movement, C2 beaconing, DNS tunneling), deception/decoy-host detection, HTTP application response-time
+measurement, E2E correlation across multiple capture points, per-host risk-score aggregation, MITRE
+ATT&CK Navigator export, and CTF/forensics features. All data on screen is synthetic. The narration
+script is at [pcap-analysis-deep-dive.en-script.md](pcap-analysis-deep-dive.en-script.md); the build
+pipeline is under [deep-dive-build/](deep-dive-build/) (see `deep-dive-build/README.md`).
+
+**日本語版:** [pcap-analysis-deep-dive.ja.mp4](pcap-analysis-deep-dive.ja.mp4) (3 min 29 s). Script at
+[pcap-analysis-deep-dive.ja-script.md](pcap-analysis-deep-dive.ja-script.md); same 11-point outline.
