@@ -6879,6 +6879,46 @@ with tab_pcap:
             else:
                 st.info("データなし")
 
+            # ── HTTP応答時間 ──────────────────────────
+            st.markdown("---")
+            st.markdown("### ⏱️ HTTP応答時間（リクエスト/レスポンス対応付け）")
+            st.caption("キャプチャ内のHTTP/1.xリクエストとレスポンスを対応付け、"
+                       "アプリケーション層の応答時間を計測します（TCPのRTTではありません）。"
+                       "HTTPS（TLS）は中身が見えないため対象外です。")
+            _http_cache_key = f"{st.session_state.get('_pcap_key', '')}_http_txns"
+            if st.session_state.get("_http_txns_key") != _http_cache_key:
+                _pcap_bytes_for_http = st.session_state.get("_pcap_bytes")
+                if _pcap_bytes_for_http:
+                    st.session_state["_http_txns"] = pcap_analyzer.get_http_transactions(_pcap_bytes_for_http)
+                else:
+                    st.session_state["_http_txns"] = []
+                st.session_state["_http_txns_key"] = _http_cache_key
+            http_txns = st.session_state["_http_txns"]
+
+            if http_txns:
+                _slow_count = sum(1 for t in http_txns if t.get("slow"))
+                _hc1, _hc2, _hc3 = st.columns(3)
+                _hc1.metric("トランザクション数", len(http_txns))
+                _hc2.metric("平均応答時間", f"{sum(t['latency_ms'] for t in http_txns)/len(http_txns):.1f} ms")
+                _hc3.metric("遅延(1000ms超)", _slow_count)
+
+                df_http = pd.DataFrame(http_txns)
+                df_http_show = df_http[["client", "server", "method", "path", "status",
+                                         "latency_ms", "slow", "trace_id"]].rename(columns={
+                    "client": "クライアント", "server": "サーバー", "method": "メソッド",
+                    "path": "パス", "status": "ステータス", "latency_ms": "応答時間(ms)",
+                    "slow": "遅延", "trace_id": "トレースID",
+                })
+                st.dataframe(df_http_show, width='stretch', hide_index=True)
+
+                _top_slow = df_http.nlargest(15, "latency_ms").set_index("path")["latency_ms"]
+                st.bar_chart(_top_slow, height=250)
+                st.caption("応答時間が長いリクエスト上位15件（パス別）")
+            else:
+                st.info("HTTP/1.xのリクエスト/レスポンスの組が検出されませんでした"
+                        "（HTTPSのみのキャプチャ、または対応するリクエストとレスポンスが"
+                        "同じパケット内に収まっていない場合は検出されません）。")
+
             # ── フィルター解析 ──────────────────────────
             st.markdown("---")
             st.markdown("### 🔍 フィルター解析")
@@ -7219,7 +7259,7 @@ with tab_probe:
                 _pb_name  = st.text_input("名前", placeholder="Google DNS")
                 _pb_url   = st.text_input("URL または ping://ホスト",
                                           placeholder="https://8.8.8.8 または ping://8.8.8.8")
-                _pb_type  = st.selectbox("プローブ種別", ["http", "ping"])
+                _pb_type  = st.selectbox("プローブ種別", ["http", "ping", "traceroute"])
                 _pb_add   = st.form_submit_button("➕ 追加")
             if _pb_add and _pb_name and _pb_url:
                 _probe.add_target(_pb_name, _pb_url, _pb_type)
@@ -7263,7 +7303,10 @@ with tab_probe:
                 "集計期間", options=[1, 3, 6, 12, 24], value=6,
                 format_func=lambda x: f"過去 {x} 時間", key="probe_hours"
             )
-            _summary = _probe.get_probe_summary(_probe_hours)
+            _summary_all = _probe.get_probe_summary(_probe_hours)
+            # traceroute は rtt_ms/可用性という形のサマリーに乗らないため、
+            # http/ping の集計からは除外し、専用セクションで表示する
+            _summary = [s for s in _summary_all if s.get("probe_type") != "traceroute"]
 
             if _summary:
                 st.markdown("### 📊 サマリー")
@@ -7281,7 +7324,7 @@ with tab_probe:
                 # 個別ターゲットのトレンドグラフ
                 st.markdown("---")
                 st.markdown("### 📈 応答時間トレンド")
-                _targets_list = _probe.get_targets()
+                _targets_list = [t for t in _probe.get_targets() if t["probe_type"] != "traceroute"]
                 if _targets_list:
                     _sel_probe = st.selectbox(
                         "ターゲット選択",
@@ -7306,16 +7349,54 @@ with tab_probe:
             else:
                 st.info("ターゲットを登録して計測を開始してください。\n\n"
                         "例:\n- `https://8.8.8.8` → Google DNS（HTTP応答確認）\n"
-                        "- `ping://192.168.1.1` → デフォルトゲートウェイへの ping")
+                        "- `ping://192.168.1.1` → デフォルトゲートウェイへの ping\n"
+                        "- `traceroute://8.8.8.8` → 経路ごとの遅延・経路変更検知"
+                        "（プローブ種別で「traceroute」を選択）")
+
+            # ── traceroute（経路ごとの遅延・経路変更検知） ──
+            _tr_targets = [t for t in _probe.get_targets() if t["probe_type"] == "traceroute"]
+            if _tr_targets:
+                st.markdown("---")
+                st.markdown("### 🛣️ 経路（traceroute）")
+                st.caption("能動的に経路を計測し、ホップごとの遅延と、前回計測からの経路変更を検知します"
+                           "（OS標準の traceroute/tracepath/tracert コマンドに依存。"
+                           "環境に無い場合はエラーになります）。")
+                _sel_tr = st.selectbox(
+                    "ターゲット選択", _tr_targets, format_func=lambda t: t["name"], key="probe_tr_sel")
+                if _sel_tr:
+                    _tr_hist = _probe.get_traceroute_history(_sel_tr["id"], limit=10)
+                    if _tr_hist:
+                        _latest = _tr_hist[0]
+                        if _latest.get("path_changed"):
+                            st.warning("🔀 前回計測から経路が変わりました。")
+                        if _latest.get("error_msg"):
+                            st.error(f"エラー: {_latest['error_msg']}")
+                        _hop_rows = [{"ホップ": h["hop"], "IP": h.get("ip") or "応答なし",
+                                      "RTT(ms)": h.get("rtt_ms")} for h in _latest.get("hops", [])]
+                        if _hop_rows:
+                            st.dataframe(pd.DataFrame(_hop_rows), width='stretch', hide_index=True)
+                        st.caption(f"計測時刻: {_latest['measured_at']}")
+
+                        _changes = sum(1 for h in _tr_hist if h.get("path_changed"))
+                        _tc1, _tc2 = st.columns(2)
+                        _tc1.metric("過去10回の経路変更回数", _changes)
+                        _tc2.metric("直近ホップ数", _latest.get("hop_count", 0))
+                    else:
+                        st.info("このターゲットの計測履歴がありません。「🔄 今すぐ計測」を実行してください。")
 
             if "_probe_now" in st.session_state:
                 st.markdown("---")
                 st.markdown("### 🕐 最新計測結果")
                 for _nr in st.session_state["_probe_now"]:
                     _icon = "✅" if _nr["success"] else "❌"
-                    st.markdown(f"{_icon} **{_nr['name']}** — RTT: `{_nr['rtt_ms']} ms` "
-                                f"| ステータス: `{_nr.get('status_code', '-')}` "
-                                f"| エラー: {_nr.get('error_msg', '') or 'なし'}")
+                    if _nr.get("probe_type") == "traceroute":
+                        _change_badge = " 🔀経路変更あり" if _nr.get("path_changed") else ""
+                        st.markdown(f"{_icon} **{_nr['name']}** — {len(_nr.get('hops', []))} ホップ"
+                                    f"{_change_badge} | エラー: {_nr.get('error_msg', '') or 'なし'}")
+                    else:
+                        st.markdown(f"{_icon} **{_nr['name']}** — RTT: `{_nr['rtt_ms']} ms` "
+                                    f"| ステータス: `{_nr.get('status_code', '-')}` "
+                                    f"| エラー: {_nr.get('error_msg', '') or 'なし'}")
 
     # ── IP SLA ──
     with _probe_tab2:
