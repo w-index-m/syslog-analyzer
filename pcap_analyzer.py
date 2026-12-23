@@ -4976,6 +4976,188 @@ def get_conversations(data: bytes) -> list:
     return result
 
 
+# HTTP リクエスト行 / ステータス行（各パケットの先頭での一致のみを見る。
+# ヘッダーが複数パケットに分割された場合やパイプライン化された複数リクエストが
+# 1パケットに詰め込まれた場合は拾えない — 単純化された近似であり、完全な
+# TCPストリーム再構成ではない）
+_HTTP_REQUEST_RE = re.compile(rb'^([A-Z]{3,10}) (\S{1,2048}) HTTP/1\.[01]\r?\n')
+_HTTP_STATUS_RE  = re.compile(rb'^HTTP/1\.[01] (\d{3})')
+# アプリ間で伝播されやすい相関ID系ヘッダー（W3C Trace Context の traceparent も含む）。
+# これが一致すれば、別々のキャプチャ地点（クライアント側・LB側・APサーバー側等）
+# にまたがる同一トランザクションの手がかりになる。
+_HTTP_TRACE_HEADER_RE = re.compile(
+    rb'(?im)^(?:x-request-id|x-correlation-id|x-trace-id|traceparent):[ \t]*([^\r\n]{1,128})')
+_HTTP_SLOW_MS = 1000.0
+
+
+def get_http_transactions(data: bytes) -> list:
+    """
+    HTTP/1.x のリクエストとレスポンスをTCPフロー単位で対応付け、
+    応答時間（アプリケーション層の処理時間、TCPのRTTではない）を計測する。
+
+    制約:
+    - TLS ポート（HTTPS）は中身が見えないため対象外
+    - リクエスト行・ステータス行がパケットの先頭に来る典型的なケースのみ対応
+      （ヘッダーがパケットをまたいで分割された場合は拾えない）
+    - パイプライン化は「同一フロー内で届いた順に対応する」という前提で、
+      リクエストをFIFOでレスポンスに対応付ける（HTTP/1.1の一般的な使い方では妥当）
+    - X-Request-Id / X-Correlation-Id / X-Trace-Id / traceparent ヘッダーが
+      あれば trace_id として記録する。複数キャプチャ地点をまたいだ
+      end-to-end 相関（例: クライアント側↔APサーバー側）は、この trace_id が
+      各ホップで変わらず伝播している場合にのみ可能
+    """
+    try:
+        reader, _ = _open_capture(data)
+    except Exception:
+        return []
+
+    flows: dict[tuple, dict] = {}
+    syn_sent: set = set()
+    transactions = []
+
+    for ts, raw_pkt in reader:
+        try:
+            eth = dpkt.ethernet.Ethernet(raw_pkt)
+        except Exception:
+            continue
+        if not isinstance(eth.data, dpkt.ip.IP):
+            continue
+        ip = eth.data
+        if not isinstance(ip.data, dpkt.tcp.TCP):
+            continue
+        tcp = ip.data
+        src, dst = _ip_str(ip.src), _ip_str(ip.dst)
+        sport, dport = tcp.sport, tcp.dport
+
+        if tcp.flags & dpkt.tcp.TH_SYN and not (tcp.flags & dpkt.tcp.TH_ACK):
+            syn_sent.add((src, dst, sport, dport))
+
+        if sport in TLS_PORTS or dport in TLS_PORTS:
+            continue
+        payload = bytes(tcp.data)
+        if not payload:
+            continue
+
+        if (src, sport) <= (dst, dport):
+            flow_key = (src, dst, sport, dport)
+        else:
+            flow_key = (dst, src, dport, sport)
+        flow = flows.setdefault(flow_key, {"pending": []})
+
+        if (src, dst, sport, dport) in syn_sent:
+            to_server = True
+        elif (dst, src, dport, sport) in syn_sent:
+            to_server = False
+        elif dport < 1024 <= sport:
+            to_server = True
+        elif sport < 1024 <= dport:
+            to_server = False
+        else:
+            continue  # クライアント/サーバーの向きが判断できない
+
+        if to_server:
+            m = _HTTP_REQUEST_RE.match(payload)
+            if not m:
+                continue
+            trace_m = _HTTP_TRACE_HEADER_RE.search(payload)
+            flow["pending"].append({
+                "method": m.group(1).decode("ascii"),
+                "path": m.group(2).decode("latin-1")[:300],
+                "ts": ts,
+                "client": f"{src}:{sport}", "server": f"{dst}:{dport}",
+                "trace_id": trace_m.group(1).decode("latin-1").strip() if trace_m else None,
+            })
+        else:
+            m = _HTTP_STATUS_RE.match(payload)
+            if not m or not flow["pending"]:
+                continue
+            req = flow["pending"].pop(0)
+            latency_ms = round((ts - req["ts"]) * 1000, 2)
+            transactions.append({
+                "client": req["client"], "server": req["server"],
+                "method": req["method"], "path": req["path"],
+                "status": int(m.group(1)),
+                "latency_ms": latency_ms,
+                "slow": latency_ms > _HTTP_SLOW_MS,
+                "trace_id": req["trace_id"],
+                "request_ts": _ts_str(req["ts"]), "response_ts": _ts_str(ts),
+            })
+
+    transactions.sort(key=lambda x: x["latency_ms"], reverse=True)
+    return transactions
+
+
+def correlate_e2e_transactions(captures: dict) -> list:
+    """
+    複数地点（例: クライアント側・LB側・APサーバー側・DB側）で同時に取得した
+    pcap群から、同一トランザクションをホップ間でつなぎ合わせ、E2Eでの
+    内訳（どのホップがどれだけ時間を使ったか）を組み立てる。
+
+    captures: {ホップ名: pcapバイト列} の辞書。呼び出し側がクライアントに近い順
+              （例: "client", "lb", "app", "db"）で渡すことを想定するが、
+              このツール自身はホップの前後関係を知らないため、相関できた
+              トランザクションの within-hop 時刻の早い順に並べて返す。
+
+    相関の前提（重要・正直な制約）:
+    - 各ホップでTCP接続が終端される構成（クライアント→LB、LB→APサーバー等で
+      別のTCPコネクションになる）では、5タプルはホップをまたいで一致しない。
+      そのためここでの相関は trace_id（X-Request-Id 等のヘッダーがLB/APサーバー
+      間で変わらず転送されている場合）に100%依存する。各ホップのプロキシ/
+      アプリケーションがそうしたヘッダーを生成・伝播していなければ、
+      このツールは別々のトランザクションとしてしか見えず、E2Eとしては
+      つなげられない
+    - trace_id を付けずに相関する分散トレーシング相当の機能はここには無い
+      （後付けできるとすれば、時刻の近さ＋同じmethod/pathという弱いヒューリス
+      ティックのみで、確証は無い）
+    """
+    per_hop = {}
+    for hop_name, pcap_bytes in captures.items():
+        per_hop[hop_name] = get_http_transactions(pcap_bytes)
+
+    by_trace: dict[str, list] = defaultdict(list)
+    untraced = []
+    for hop_name, txns in per_hop.items():
+        for t in txns:
+            if t.get("trace_id"):
+                by_trace[t["trace_id"]].append({**t, "hop": hop_name})
+            else:
+                untraced.append({**t, "hop": hop_name})
+
+    def _parse_ts(s):
+        fmt = "%Y-%m-%d %H:%M:%S.%f" if "." in s else "%Y-%m-%d %H:%M:%S"
+        return datetime.strptime(s, fmt)
+
+    e2e = []
+    for trace_id, hops in by_trace.items():
+        hops_sorted = sorted(hops, key=lambda x: x["request_ts"])
+        # 真のE2E区間は「最初のリクエスト」〜「最後のレスポンス」。どのホップが
+        # 外側（クライアントに最も近い）かを前提にしない、順序非依存の計算。
+        request_times  = [_parse_ts(h["request_ts"]) for h in hops_sorted]
+        response_times = [_parse_ts(h["response_ts"]) for h in hops_sorted]
+        span_ms = round((max(response_times) - min(request_times)).total_seconds() * 1000, 2) \
+                  if hops_sorted else 0.0
+        e2e.append({
+            "trace_id": trace_id,
+            "hops": hops_sorted,
+            "hop_count": len(hops_sorted),
+            "total_latency_ms": sum(h["latency_ms"] for h in hops_sorted),
+            "e2e_span_ms": span_ms,
+            "slowest_hop": max(hops_sorted, key=lambda x: x["latency_ms"])["hop"] if hops_sorted else None,
+        })
+
+    e2e.sort(key=lambda x: x["e2e_span_ms"], reverse=True)
+    return {
+        "correlated": e2e,
+        "untraced_count": len(untraced),
+        "untraced_note": (
+            "trace_id(X-Request-Id等)が無いため、ホップをまたいで"
+            "対応付けできなかったトランザクション件数。これらは各ホップの"
+            "単独の応答時間としては per_hop_transactions 内に残っている。"
+        ),
+        "per_hop_transactions": per_hop,
+    }
+
+
 def get_top_talkers(data: bytes, top_n: int = 20) -> list:
     """送受信バイト数が多いIPアドレスランキング。"""
     try:

@@ -227,5 +227,61 @@ def get_pcap_top_talkers(file_path: str, top_n: int = 20) -> str:
     return json.dumps(talkers, ensure_ascii=False, default=str)
 
 
+@mcp.tool()
+def get_pcap_http_transactions(file_path: str, slow_only: bool = False, limit: int = 50) -> str:
+    """
+    pcapファイル内のHTTP/1.xリクエスト/レスポンスを対応付け、応答時間
+    （アプリケーション層の処理時間。TCPのRTTではない）を計測する。
+    HTTPSなど暗号化された通信は対象外。X-Request-Id等の相関IDヘッダーが
+    あればtrace_idとして返す（複数キャプチャ地点をまたいだE2E相関には
+    correlate_pcap_e2e_transactionsを使う）。
+
+    Args:
+        file_path: ローカルのpcap/pcapngファイルへの絶対パス
+        slow_only: True の場合、1000ms超の遅い応答のみ返す
+        limit: 返す最大件数（応答時間が長い順）
+    """
+    try:
+        data = _load_pcap_bytes(file_path)
+        txns = pcap_analyzer.get_http_transactions(data)
+    except Exception as e:
+        return json.dumps({"error": str(e)}, ensure_ascii=False)
+    if slow_only:
+        txns = [t for t in txns if t.get("slow")]
+    return json.dumps({"total": len(txns), "shown": txns[:limit]},
+                       ensure_ascii=False, default=str)
+
+
+@mcp.tool()
+def correlate_pcap_e2e_transactions(captures: dict) -> str:
+    """
+    複数地点（例: クライアント側・LB側・APサーバー側・DB側）で同時に取得した
+    複数のpcapファイルから、同一トランザクションをホップ間でつなぎ合わせ、
+    E2Eでの内訳（どのホップがどれだけ時間を使ったか）を組み立てる。
+
+    重要な制約: 相関はHTTPリクエストのX-Request-Id/X-Correlation-Id/
+    X-Trace-Id/traceparentヘッダーが各ホップで変わらず転送されている場合
+    にのみ成立する。そうしたヘッダーが無い環境では、トランザクションは
+    ホップごとに別々にしか見えず（結果のuntraced_countに計上される）、
+    E2Eとしてはつなげられない。
+
+    Args:
+        captures: {ホップ名: pcapファイルへの絶対パス} の辞書
+                  例: {"client_lb": "/path/a.pcap", "lb_app": "/path/b.pcap"}
+    """
+    try:
+        loaded = {hop: _load_pcap_bytes(path) for hop, path in captures.items()}
+        result = pcap_analyzer.correlate_e2e_transactions(loaded)
+    except Exception as e:
+        return json.dumps({"error": str(e)}, ensure_ascii=False)
+    # per_hop_transactions は詳細すぎるため、主結果のみ返す（必要なら
+    # get_pcap_http_transactions を個別のpcapに対して呼び直す）
+    return json.dumps({
+        "correlated": result["correlated"],
+        "untraced_count": result["untraced_count"],
+        "untraced_note": result["untraced_note"],
+    }, ensure_ascii=False, default=str)
+
+
 if __name__ == "__main__":
     mcp.run()
