@@ -12,6 +12,8 @@ import re
 import sqlite3
 from pathlib import Path
 
+from db import since
+
 DB_PATH = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
 
 # tags内のキーワード -> 表示用の攻撃カテゴリ名（複数キーワードが同カテゴリに集約されることもある）
@@ -48,10 +50,10 @@ def get_attack_summary(hours: float = 24) -> dict:
         rows = conn.execute("""
             SELECT received_at, vendor, hostname, source_ip, message, tags
             FROM logs
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
               AND (tags LIKE '%セキュリティ%' OR tags LIKE '%脅威%')
             ORDER BY received_at DESC
-        """, (f"-{hours}",)).fetchall()
+        """, (since(hours),)).fetchall()
 
     by_category: dict[str, dict] = {}
     for r in rows:

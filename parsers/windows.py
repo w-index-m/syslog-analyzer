@@ -141,6 +141,10 @@ def _build_tags(channel: str, eventid: int | None, severity: str) -> list:
             tags.append("認証")
         if eid in (4625, 4740, 4771):
             tags.append("障害候補")
+        if eid in (4625, 4771):
+            tags += ["認証失敗", "セキュリティ"]
+        elif eid == 4624:
+            tags.append("認証成功")
         if eid in (4720, 4722, 4723, 4724, 4725, 4726, 4728, 4732):
             tags.append("アカウント管理")
         if eid in (1074, 6005, 6006, 6008):
@@ -209,6 +213,9 @@ def parse(raw: str, source_ip: str) -> dict | None:
         # ホスト名抽出
         hm = re.search(r"(?:<\d+>)?(?:\w{3}\s+\d+\s+[\d:]+\s+)?([\w\-\.]+)\s+", raw)
         hostname = hm.group(1) if hm else source_ip
+
+    if isinstance(eventid, str):        # Winlogbeat の版により文字列で入っている
+        eventid = int(eventid) if eventid.isdigit() else None
 
     # PRI→severity
     pri_int = int(pri) if pri else 14  # default: user.info

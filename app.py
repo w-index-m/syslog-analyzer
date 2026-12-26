@@ -111,6 +111,21 @@ def _cached_attack_summary(hours: float) -> dict:
     return _tls.get_attack_summary(hours=hours)
 
 
+@st.cache_data(ttl=15, show_spinner=False)
+def _cached_firewall_judge(hours: float) -> dict:
+    import firewall_judge as _fj
+    return _fj.analyze(hours=hours)
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _cached_new_templates(hours: float) -> dict:
+    """届いた分のログを型に反映してから、初めて出た型を返す。"""
+    import log_templates as _lt
+    remaining = _lt.update()
+    return {"new": _lt.get_new_templates(hours=hours), "status": _lt.get_status(),
+            "top": _lt.get_top_templates(), "remaining": remaining}
+
+
 @st.cache_data(ttl=30, show_spinner=False)
 def _cached_access_stats(days: int) -> dict:
     """サイドバーは全ページで常に描画されるため、無関係な操作のたびに
@@ -1222,7 +1237,9 @@ with st.sidebar:
         st.caption("💡 完全ローカルで使うには Ollama を起動してください（https://ollama.com）。"
                    "起動後、ここで gemma3 等のモデルを取得・選択できます。")
 
-    st.session_state.auto_analyze = st.checkbox("受信ログを自動AI解析", value=True)
+    st.session_state.auto_analyze = st.checkbox(
+        "受信ログを自動AI解析", value=True,
+        help="ファイアウォールの通信ログは件数が多いため対象外です（ログビューアの「ファイアウォールの判定」で見ます）")
     st.session_state.judge_enabled = st.checkbox(
         "🧑‍⚖️ AI解析結果の品質チェック（Judge）を実行",
         value=False,
@@ -1759,28 +1776,29 @@ def _inject_test_log(vendor: str):
 # ─────────────────────────────────────────
 def _process_queue():
     import queue as Q
-    # syslogキュー処理
-    q = syslog_server.log_queue
-    processed = 0
-    while processed < 20:
+    # syslog は受信側（syslog_server.py）が保存まで済ませている。ここでは AI の解説を、
+    # 画面が長く止まらないよう少しずつ、新しいログから付ける
+    backlog = syslog_server.ai_backlog
+    if not st.session_state.auto_analyze or st.session_state.llm_mode == "none":
+        backlog.clear()
+    for _ in range(5):
         try:
-            item = q.get_nowait()
-            src_ip = item["source_ip"]
-            raw    = item["raw"]
-            parsed = item["parsed"]
-            explanation, model = "", ""
-            if st.session_state.auto_analyze and st.session_state.llm_mode != "none":
-                config_ctx = _get_config_context(src_ip)
-                explanation, model = analyzer.analyze(
-                    parsed, raw, st.session_state.llm_mode, config_ctx)
-            log_id = db.insert_log(src_ip, raw, parsed, explanation, model)
+            item = backlog.pop()
+        except IndexError:
+            break
+        try:
+            src_ip, raw, parsed = item["source_ip"], item["raw"], item["parsed"]
+            config_ctx = _get_config_context(src_ip)
+            explanation, model = analyzer.analyze(
+                parsed, raw, st.session_state.llm_mode, config_ctx)
+            if explanation:
+                db.update_ai_explanation(item["id"], explanation, model)
             if st.session_state.judge_enabled and explanation:
-                config_ctx = _get_config_context(src_ip)
                 judge_result = analyzer.judge_quality(
                     parsed, raw, explanation, st.session_state.llm_mode, config_ctx)
-                db.update_judge_result(log_id, judge_result, judge_result.get("judge_model",""))
-            processed += 1
-        except Exception:
+                db.update_judge_result(item["id"], judge_result, judge_result.get("judge_model",""))
+        except Exception as e:
+            print(f"[AI解析] {e}")
             break
 
     # SNMP Trapキュー処理
@@ -2031,15 +2049,81 @@ with tab1:
     import access_security as _acs
     _breach_alerts = _acs.get_breach_suspected_alerts(hours=1)
     _bf_alerts = _acs.get_brute_force_alerts(hours=1)
-    if _breach_alerts or _bf_alerts:
+    _dist_alerts = _acs.get_distributed_alerts(hours=1)
+    if _breach_alerts or _bf_alerts or _dist_alerts:
         st.markdown("### 🚨 不正アクセス検知")
-        st.caption("同一の攻撃元IPから同一機器への認証失敗を集計し、ブルートフォース攻撃・"
-                   "突破（不正アクセス成功）の疑いを検知します（直近1時間）。")
+        st.caption("直近1時間の認証失敗を、攻撃元別・機器別・ユーザー別に集計し、ブルートフォース攻撃、"
+                   "多くの機器を順に試す攻撃、攻撃元を分散させた攻撃と、その後の突破の疑いを検知します。")
         for a in _breach_alerts:
-            st.error(f"🔴 {a['detail']}")
-        for a in _bf_alerts:
+            (st.error if a["severity"] == "critical" else st.warning)(
+                f"{'🔴' if a['severity'] == 'critical' else '🟡'} {a['detail']}")
+        for a in _dist_alerts + _bf_alerts[:20]:
             _icon = "🔴" if a["severity"] == "critical" else "🟡"
             st.warning(f"{_icon} {a['detail']}")
+        if len(_bf_alerts) > 20:
+            st.caption(f"ほか {len(_bf_alerts) - 20} 件（回数の少ないもの）")
+        st.markdown("---")
+
+    # ── 🧱 ファイアウォールの判定（FortiGate / Palo Alto の通信・脅威ログから） ──
+    _fw_hours = st.selectbox("判定する期間", [1, 6, 24], format_func=lambda h: f"直近{h}時間",
+                             key="fw_judge_hours")
+    _fw = _cached_firewall_judge(_fw_hours)
+    if _fw["traffic"] or _fw["threats"]:
+        st.markdown(f"### 🧱 ファイアウォールの判定（直近{_fw_hours}時間）")
+        st.caption(f"通信ログ {_fw['traffic']:,}件（うち拒否 {_fw['denied']:,}件）と脅威ログ {_fw['threats']:,}件を"
+                   "まとめて見て、対応が要るものだけを挙げています。"
+                   + ("件数が多いため、新しい5万件だけを対象にしました。" if _fw["truncated"] else ""))
+        if not _fw["findings"]:
+            st.success("✅ 対応が必要な動きは見つかりませんでした。")
+        _FW_LV = {"critical": ("🔴", "至急"), "high": ("🟠", "要対応"), "medium": ("🟡", "確認")}
+        for _i, _f in enumerate(_fw["findings"][:30]):
+            _ic, _lb = _FW_LV[_f["level"]]
+            with st.expander(f"{_ic} 【{_lb}】{_f['title']}　{_f['subject']}（{_f['count']}件）",
+                             expanded=_f["level"] == "critical" and _i < 3):
+                st.markdown(f"{_f['detail']}\n\n**次にすること**: {_f['action']}")
+                st.caption(f"{_f['first_seen'][:19].replace('T', ' ')} 〜 {_f['last_seen'][:19].replace('T', ' ')}"
+                           f" ／ 機器: {', '.join(_f['devices'])}")
+        if len(_fw["findings"]) > 30:
+            st.caption(f"ほか {len(_fw['findings']) - 30} 件")
+        st.markdown("---")
+
+    # ── 🆕 初めて出たログの型 ──
+    _tpl = _cached_new_templates(24)
+    if _tpl["status"]["devices"]:
+        import log_templates as _lt
+        _learning = [d for d in _tpl["status"]["devices"] if not d["learned"]]
+        st.markdown("### 🆕 初めて出たログの型（直近24時間）")
+        st.caption("似たログを1つの型にまとめ、その機器で初めて出た型を知らせます。キーワードに無い異常にも"
+                   "気づけます。ファイアウォールの通信ログは対象外です（上の判定で見ています）。")
+        if _tpl["remaining"]:
+            st.info(f"⏳ 未処理のログが {_tpl['remaining']:,}件あります。画面の更新ごとに続きを処理します。")
+        if _tpl["status"]["skipped"]:
+            st.warning(f"型の数が上限（{_lt.MAX_TEMPLATES:,}）に達したため、{_tpl['status']['skipped']:,}件のログを"
+                       "型に反映していません。")
+        if _tpl["new"]:
+            _TPL_LV = {"high": "🔴 高", "medium": "🟡 中", "low": "⚪ 低"}
+            st.dataframe(pd.DataFrame([{
+                "重要度": _TPL_LV[t["level"]], "機器": t["device"], "ログの例": t["example"],
+                "初回": t["first_seen"][:19].replace("T", " "), "件数": t["count"],
+                "他の機器": f"{t['elsewhere']}台で既出" if t["elsewhere"] else "どの機器でも初めて",
+                "型": t["template"],
+            } for t in _tpl["new"]]), width='stretch', hide_index=True)
+        elif len(_learning) < len(_tpl["status"]["devices"]):
+            st.success("✅ 学習の済んだ機器に、初めて出た型はありません。")
+        if _learning:
+            st.caption(f"📚 学習中の機器: {len(_learning)}台（{', '.join(d['device'] for d in _learning[:5])}"
+                       f"{' ほか' if len(_learning) > 5 else ''}）。{_lt.LEARN_HOURS}時間かつ{_lt.LEARN_LOGS}件の"
+                       "ログがたまるまでは知らせません。")
+        with st.expander(f"覚えた型の一覧（{_tpl['status']['templates']:,}種類）"):
+            st.dataframe(pd.DataFrame([{
+                "件数": t["count"], "機器数": t["devices"], "種類": t["vendor"], "型": t["template"],
+                "最後に出た時刻": t["last_seen"][:19].replace("T", " "),
+            } for t in _tpl["top"]]), width='stretch', hide_index=True)
+            if st.button("学習をやり直す", key="tpl_reset",
+                         help="覚えた型を忘れ、保存されているログから学習し直します。ログは消えません。"):
+                _lt.reset()
+                _cached_new_templates.clear()
+                st.rerun()
         st.markdown("---")
 
     # ── 🎯 検知した攻撃サマリー（FortiGate/Palo Alto等のUTM/IPSログから） ──

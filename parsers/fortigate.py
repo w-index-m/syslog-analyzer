@@ -49,6 +49,45 @@ def _parse_kv(body: str) -> dict:
     return kv
 
 
+_BLOCK_ACTIONS = {"deny", "block", "blocked", "drop", "dropped", "reset", "reset_client",
+                  "reset_server", "reset_both", "clear_session", "quarantine"}
+# ポリシーは許可していて、セッションがどう終わったかを表すもの
+_ALLOW_ACTIONS = {"accept", "allow", "start", "close", "timeout", "client-rst", "server-rst",
+                  "ip-conn", "dns"}
+
+
+def firewall_event(raw: str) -> dict:
+    """通信・脅威ログ 1 行を、機種によらない形にする（firewall_judge.py が使う）。"""
+    kv = _parse_kv(raw)
+    log_type, subtype = (kv.get("type") or "").lower(), (kv.get("subtype") or "").lower()
+    action = (kv.get("action") or "").lower()
+    threat = kv.get("attack") or kv.get("virus") or ""
+    if not kv.get("srcip") or not kv.get("dstip"):
+        return {}
+    if log_type == "traffic":
+        kind = "traffic"
+    elif threat and (log_type == "anomaly" or subtype in ("ips", "virus", "waf", "anomaly")):
+        kind = "threat"
+    else:
+        return {}
+
+    def num(key):
+        return int(kv[key]) if kv.get(key, "").isdigit() else 0
+    ev = {"kind": kind, "src": kv["srcip"], "dst": kv["dstip"], "dport": num("dstport"),
+          "nat_dst": kv.get("tranip", "") if "dnat" in kv.get("trandisp", "") else "",
+          "proto": {"6": "tcp", "17": "udp", "1": "icmp", "58": "icmp6"}.get(kv.get("proto"), kv.get("proto", "")),
+          "action": action, "allowed": action not in _BLOCK_ACTIONS,
+          "rule": kv.get("policyname") or kv.get("policyid", ""),
+          "app": kv.get("app") or kv.get("service", ""), "session": kv.get("sessionid", ""),
+          "sent": num("sentbyte"), "received": num("rcvdbyte")}
+    if kind == "threat":
+        level = (kv.get("severity") or kv.get("crlevel") or "").lower()
+        ev.update(threat=threat, severity={
+            "critical": "CRITICAL", "high": "ERROR", "medium": "WARNING", "low": "NOTICE", "info": "INFO",
+        }.get(level) or FGT_LEVEL_SEVERITY.get((kv.get("level") or "").lower(), "INFO"))
+    return ev
+
+
 def _is_fortigate(raw: str) -> bool:
     raw_lower = raw.lower()
     has_kv_shape = bool(re.search(r"\bdevname=|\blogid=|\bvd=", raw))
@@ -90,9 +129,9 @@ def parse(raw: str, source_ip: str) -> dict | None:
 
     if log_type == "traffic":
         tags.append("トラフィック")
-        if action in ("deny", "block", "blocked", "dropped", "close", "reset"):
+        if action in _BLOCK_ACTIONS:
             tags.append("通信拒否")
-        elif action in ("accept", "allow"):
+        elif action in _ALLOW_ACTIONS:
             tags.append("通信許可")
 
     elif log_type == "utm":
@@ -132,6 +171,17 @@ def parse(raw: str, source_ip: str) -> dict | None:
             tags.append("認証/User")
             if "fail" in body.lower() or "denied" in body.lower():
                 tags += ["認証失敗", "セキュリティ"]
+        # 管理者ログイン・SSL-VPN の成否（subtype=user の失敗は上で付けている）
+        _login = " ".join((action, kv.get("logdesc") or "", kv.get("msg") or "")).lower()
+        _status = (kv.get("status") or "").strip('"').lower()
+        if subtype in ("system", "vpn") and "login" in _login:
+            if _status == "failed" or "login fail" in _login or "login-fail" in _login:
+                tags += ["認証失敗", "セキュリティ"]
+            elif _status == "success" and action == "login":
+                tags.append("認証成功")
+        elif subtype == "vpn" and action == "tunnel-up" and kv.get("remip") \
+                and (kv.get("user") or "N/A") != "N/A" and "ssl" in body.lower():
+            tags.append("認証成功")
         _admin_user = (kv.get("user") or kv.get("admin") or "").strip('"').lower()
         if subtype in ("system", "user", "vpn") and _admin_user in _SUSPICIOUS_ADMIN_NAMES:
             tags += ["セキュリティ", "要確認",

@@ -60,6 +60,9 @@ Choose your AI analysis engine from **Gemini / Groq (free tier available) / Clau
 - **🩺 Health dashboard**: 100-point health score per device and network-wide, shown as traffic-light status. Evaluates throughput, discards, broadcast ratio, CPU, and memory together; an LLM infers the root cause of Cisco-style congestion chains (broadcast → CPU → discards → routing instability)
 - Syslog receiving + AI diagnosis in Japanese (Catalyst/Nexus/FortiGate/Palo Alto/F5/Si-R/APRESIA/RHEL/Windows)
 - **🎯 Detected attack summary**: cross-tabulates tags from FortiGate/Palo Alto UTM/IPS logs into detection counts per attack category, blocked/unblocked status, and attacker source IPs
+- **🧱 Firewall verdicts**: reads forwarded FortiGate/Palo Alto traffic and threat logs together and lists only what needs action, most urgent first (an internal host connecting back to an attacker after a detection, internal hosts probing others, unblocked attacks, admin ports reachable from outside, large uploads, and more). No AI involved
+- **🚨 Unauthorized access detection**: counts login failures by source, device, and user to catch brute force, distributed attacks, password spraying, and suspected break-ins that follow (IPv6 supported)
+- **🆕 First-seen log templates**: groups similar logs into templates and reports templates a device has never produced before (after learning for 24 hours and 100 logs). No AI involved
 - SNMP Trap receiving + SNMP polling (throughput delta calculation, 64-bit counter support, threshold monitoring)
 - Quality checks on AI analysis output (LLM-as-a-Judge)
 - **🛡️ IPS/IDS-style inspection**: signature-based (1,600+ rules; imported Snort/Suricata rules are evaluated with their ports, direction and content positions, pre-filtered with an Aho-Corasick index for fast matching), anomaly-based (port scans incl. SYN, FIN/NULL/Xmas and UDP, ping/ARP sweeps, DDoS, DNS tunneling, **vulnerability scanning**), and behavior-based (8 lateral-movement techniques = PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer, C2 beaconing, data exfiltration, TLS metadata anomalies such as no SNI or a known-bad JA3) detections plus threat-intel matching, all rolled up into a per-host risk score. Each finding adds weighted points by type and severity (e.g. critical IPS hit = 40, high = 25; port scan = 20; C2 beaconing = 25) to its source host, capped at 100, and classified into four levels (critical/high/medium/low) — surfacing hosts where several individually-minor signals add up
@@ -291,6 +294,8 @@ syslog-analyzer/
 ├── ai_service_domains.py   # SNI/hostname identification for generative-AI services
 ├── access_analytics.py     # Visitor analytics for the public app
 ├── access_security.py      # Brute-force / unauthorized-access detection
+├── firewall_judge.py       # Verdicts from FortiGate/Palo Alto traffic and threat logs
+├── log_templates.py        # Log template extraction and first-seen detection
 ├── netflow_collector.py    # NetFlow aggregation
 ├── health_engine.py        # Health-score calculation
 ├── notifier.py             # Slack notifications

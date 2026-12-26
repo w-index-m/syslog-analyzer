@@ -62,6 +62,9 @@ AI解析は **Gemini / Groq（無料枠あり）/ Claude / Ollama（完全ロー
 - **🩺 健全性ダッシュボード**：ネットワーク全体・機器ごとのヘルススコア（100点満点）を信号機表示。スループット・破棄・ブロードキャスト率・CPU・メモリを総合評価し、Cisco系の輻輳連鎖（ブロードキャスト→CPU→破棄→ルーティング不安定）をLLMが根本原因推定
 - syslog受信・AI日本語解析（Catalyst/Nexus/FortiGate/Palo Alto/F5/Si-R/APRESIA/RHEL/Windows対応）
 - **🎯 検知した攻撃サマリー**：FortiGate/Palo Alto等のUTM/IPSログのタグを横断集計し、攻撃カテゴリ別の検知件数・遮断済み/未遮断・攻撃元IPをまとめて表示
+- **🧱 ファイアウォールの判定**：転送されたFortiGate/Palo Altoの通信・脅威ログをまとめて見て、対応が要るものだけを重要な順に表示（攻撃の検知後に内部から攻撃元へ接続、内部端末による探索、遮断できていない攻撃、外部から通っている管理用ポート、大量送信など）。AIは使わない
+- **🚨 不正アクセス検知**：認証失敗を攻撃元別・機器別・ユーザー別に集計し、ブルートフォース、攻撃元を分散させた攻撃、多くの機器を順に試す攻撃と、その後の突破の疑いを検知（IPv6対応）
+- **🆕 初めて出たログの型**：似たログを自動で1つの型にまとめ、その機器で初めて出た型を知らせる（24時間かつ100件の学習後）。AIは使わない
 - SNMP Trap受信・SNMPポーリング（スループット差分計算・64bitカウンタ対応・閾値監視）
 - AI解析結果の品質チェック（LLM-as-a-Judge）
 - **🛡️ IPS/IDS的検査**：シグネチャ型（1600件超。取り込んだSnort/Suricataルールはポート・向き・content位置どおりに照合、Aho-Corasickによる事前フィルタで高速照合）・アノマリ型（ポートスキャン〈SYN・FIN/NULL/Xmas・UDP〉/ping・ARPスイープ/DDoS/DNSトンネリング/**脆弱性スキャン**）・振る舞い型（横展開8手口＝PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer、C2ビーコニング、データ持ち出し、TLSの外形の異常＝SNIなし・既知の悪性JA3）・脅威インテリジェンス照合をホスト別リスクスコアに集約。各検知を種別・深刻度に応じた重み（例: IPS検知critical=40点/high=25点、ポートスキャン=20点、C2ビーコニング=25点等）で送信元ホストごとに加算（上限100点）し、単体では見逃しがちな「複数の怪しい挙動の重なり」を重大/高/中/低の4段階で可視化
@@ -293,6 +296,8 @@ syslog-analyzer/
 ├── ai_service_domains.py   # 生成AIサービスのSNI/ホスト名判定
 ├── access_analytics.py     # 公開アプリの訪問者アクセス解析
 ├── access_security.py      # ブルートフォース/不正アクセス検知
+├── firewall_judge.py       # FortiGate/Palo Altoの通信・脅威ログの判定
+├── log_templates.py        # ログの型の自動抽出と、初めて出た型の検知
 ├── netflow_collector.py    # NetFlow集計
 ├── health_engine.py        # ヘルススコア算出
 ├── notifier.py             # Slack通知

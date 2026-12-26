@@ -2,7 +2,7 @@ import os
 import sqlite3
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 DB_PATH = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
@@ -11,6 +11,15 @@ def get_conn():
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
+
+def since(hours: float, fmt: str = "%Y-%m-%dT%H:%M:%S") -> str:
+    """hours時間前の時刻を、received_at などと比べられる文字列で返す。
+
+    時刻の列には datetime.now().isoformat()（現地時間・区切りは T）で書いているので、
+    SQLite の datetime('now')（UTC・区切りは空白）と比べると期間が正しく絞れない。
+    """
+    return (datetime.now() - timedelta(hours=hours)).strftime(fmt)
+
 
 def init_db():
     with get_conn() as conn:
@@ -66,39 +75,52 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_logs_source ON logs(source_ip)")
         conn.commit()
 
-def insert_log(source_ip, raw, parsed: dict, ai_explanation="", ai_model="") -> int:
+def insert_logs(items: list[dict]) -> list[int]:
+    """
+    ログをまとめて 1 回の書き込みで保存し、付いた番号を返す。
+
+    items: {"source_ip", "raw", "parsed"} と、任意で {"received_at", "ai_explanation", "ai_model"}
+    """
+    ids = []
     with get_conn() as conn:
-        cursor = conn.execute("""
-            INSERT INTO logs
-            (received_at, source_ip, raw, vendor, severity, facility, hostname, process, message, ai_explanation, ai_model, tags)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            datetime.now().isoformat(),
-            source_ip,
-            raw,
-            parsed.get("vendor", "unknown"),
-            parsed.get("severity", ""),
-            parsed.get("facility", ""),
-            parsed.get("hostname", ""),
-            parsed.get("process", ""),
-            parsed.get("message", raw),
-            ai_explanation,
-            ai_model,
-            json.dumps(parsed.get("tags", []), ensure_ascii=False)
-        ))
-        new_id = cursor.lastrowid
-        # テレメトリ集計
-        conn.execute("""
-            INSERT INTO telemetry (recorded_at, source_ip, vendor, severity, count)
-            VALUES (?, ?, ?, ?, 1)
-        """, (
-            datetime.now().strftime("%Y-%m-%d %H:%M"),
-            source_ip,
-            parsed.get("vendor", "unknown"),
-            parsed.get("severity", "")
-        ))
+        for it in items:
+            parsed, raw = it["parsed"], it["raw"]
+            received_at = it.get("received_at") or datetime.now().isoformat()
+            ids.append(conn.execute("""
+                INSERT INTO logs
+                (received_at, source_ip, raw, vendor, severity, facility, hostname, process, message, ai_explanation, ai_model, tags)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                received_at,
+                it["source_ip"],
+                raw,
+                parsed.get("vendor", "unknown"),
+                parsed.get("severity", ""),
+                parsed.get("facility", ""),
+                parsed.get("hostname", ""),
+                parsed.get("process", ""),
+                parsed.get("message", raw),
+                it.get("ai_explanation", ""),
+                it.get("ai_model", ""),
+                json.dumps(parsed.get("tags", []), ensure_ascii=False)
+            )).lastrowid)
+            # テレメトリ集計
+            conn.execute("""
+                INSERT INTO telemetry (recorded_at, source_ip, vendor, severity, count)
+                VALUES (?, ?, ?, ?, 1)
+            """, (
+                received_at[:16].replace("T", " "),
+                it["source_ip"],
+                parsed.get("vendor", "unknown"),
+                parsed.get("severity", "")
+            ))
         conn.commit()
-        return new_id
+    return ids
+
+
+def insert_log(source_ip, raw, parsed: dict, ai_explanation="", ai_model="") -> int:
+    return insert_logs([{"source_ip": source_ip, "raw": raw, "parsed": parsed,
+                         "ai_explanation": ai_explanation, "ai_model": ai_model}])[0]
 
 def get_logs(limit=200, source_ip=None, severity=None, vendor=None):
     query = "SELECT * FROM logs WHERE 1=1"
@@ -131,9 +153,9 @@ def get_telemetry_summary():
         trend = conn.execute("""
             SELECT substr(recorded_at,1,16) as minute, SUM(count) as total
             FROM telemetry
-            WHERE recorded_at >= datetime('now','-1 hour')
+            WHERE recorded_at >= ?
             GROUP BY minute ORDER BY minute
-        """).fetchall()
+        """, (since(1, "%Y-%m-%d %H:%M"),)).fetchall()
         total = conn.execute("SELECT COUNT(*) as c FROM logs").fetchone()["c"]
     return {
         "by_severity": [dict(r) for r in by_severity],

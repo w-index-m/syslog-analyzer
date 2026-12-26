@@ -61,6 +61,12 @@ def parse(raw: str, source_ip: str) -> dict | None:
         tags.append("設定変更")
     if "AUTH" in mnemonic or "LOGIN" in mnemonic:
         tags.append("認証")
+    # 認証の成否（SEC_LOGIN-4-LOGIN_FAILED / SEC_LOGIN-5-LOGIN_SUCCESS / NX-OS の pam_aaa）
+    _low = (message or "").lower()
+    if mnemonic == "LOGIN_FAILED" or "authentication failed for user" in _low:
+        tags += ["認証失敗", "セキュリティ"]
+    elif mnemonic == "LOGIN_SUCCESS":
+        tags.append("認証成功")
     if "REDIRECT" in mnemonic or "ICMPREDIRECT" in mnemonic:
         tags.append("ICMP Redirect")
         tags.append("障害候補")

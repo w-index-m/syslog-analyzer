@@ -16,6 +16,8 @@
                       当たり、普通の通信の pcap に当たらないか（Suricata/Snort は使わない）
   7. パケットの読み取り - test_packet_core.py で、IPv6・リンク種別・分割された攻撃・
                       通信の向き・スキャンの判定条件が正しいか
+  8. syslog の判定   - test_syslog_detection.py で、不正ログイン・ファイアウォール・
+                      初めて出たログの型の判定が当たり、普段の動きに当たらないか
 
 実行:  python3 check_all.py
 終了コード: 全チェック合格時 0 / いずれか失敗時 1
@@ -143,6 +145,10 @@ def check_packet_core() -> Result:
     return _run_check_script("パケットの読み取り", "test_packet_core.py")
 
 
+def check_syslog_detection() -> Result:
+    return _run_check_script("syslog の判定", "test_syslog_detection.py")
+
+
 def _run_check_script(name: str, script: str) -> Result:
     r = Result(name)
     t0 = time.time()
@@ -184,7 +190,8 @@ def print_result(r: Result):
 def main():
     t0 = time.time()
     results = [check_syntax(), check_tests(), check_ips_signatures(), check_ips_detection(),
-               check_detection_engine(), check_test_pcaps(), check_packet_core()]
+               check_detection_engine(), check_test_pcaps(), check_packet_core(),
+               check_syslog_detection()]
     print("=" * 70)
     for r in results:
         print_result(r)

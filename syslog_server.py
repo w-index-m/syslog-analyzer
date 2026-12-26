@@ -1,11 +1,28 @@
+"""
+syslog の受信サーバー（UDP）。
+
+受信したログは、画面の表示や AI の解説を待たずに、裏のスレッドがまとめて DB に保存する。
+ファイアウォールの通信ログのように件数が多くても取りこぼさず、画面を閉じていても記録が続く。
+保存したログは ai_backlog にも控え、AI による解説は画面側（app.py）が少しずつ付ける。
+"""
+import collections
+import queue
+import socket
 import socketserver
 import threading
-import queue
 import time
+from datetime import datetime
+
+import db
 from parsers import parse_syslog
 
-# スレッド間でログを渡すキュー
-log_queue = queue.Queue(maxsize=1000)
+# 受信スレッドから保存スレッドへログを渡すキュー
+log_queue = queue.Queue(maxsize=20000)
+# AI の解説を待つログ。通信ログは件数が多く 1 件ずつ解説する意味が薄いので入れない。
+# 追いつかないときは古いものから外れる（ログ自体は保存済み）
+ai_backlog = collections.deque(maxlen=200)
+
+_BATCH = 500
 
 # キューが満杯の間に破棄されたログの件数（UDPフラッド等の異常検知用）
 _dropped_count = 0
@@ -14,6 +31,49 @@ _dropped_lock = threading.Lock()
 
 def get_dropped_count() -> int:
     return _dropped_count
+
+
+def _count_dropped(n: int) -> None:
+    global _dropped_count
+    with _dropped_lock:
+        _dropped_count += n
+
+
+def _store_forever():
+    while True:
+        batch = [log_queue.get()]
+        try:
+            while len(batch) < _BATCH:
+                batch.append(log_queue.get_nowait())
+        except queue.Empty:
+            pass
+        for attempt in range(5):
+            try:
+                ids = db.insert_logs(batch)
+                break
+            except Exception as e:      # 他の書き込みと重なったときなど。待ってやり直す
+                print(f"[SyslogServer] 保存に失敗（{attempt + 1}回目）: {e}")
+                time.sleep(0.5 * (attempt + 1))
+        else:
+            _count_dropped(len(batch))
+            ids = []
+        for log_id, item in zip(ids, batch):
+            if "トラフィック" not in item["parsed"].get("tags", []):
+                ai_backlog.append({**item, "id": log_id})
+        for _ in batch:
+            log_queue.task_done()
+
+
+_store_thread = None
+_store_lock = threading.Lock()
+
+
+def _start_store_thread():
+    global _store_thread
+    with _store_lock:
+        if _store_thread is None or not _store_thread.is_alive():
+            _store_thread = threading.Thread(target=_store_forever, daemon=True)
+            _store_thread.start()
 
 
 class SyslogUDPHandler(socketserver.BaseRequestHandler):
@@ -28,14 +88,13 @@ class SyslogUDPHandler(socketserver.BaseRequestHandler):
                 # 停止し、以降の全パケットを受け付けなくなる（UDPフラッドに
                 # よるDoSの温床になる）ため、満杯時は破棄してカウントする。
                 log_queue.put_nowait({
+                    "received_at": datetime.now().isoformat(),
                     "source_ip": source_ip,
                     "raw": raw,
                     "parsed": parsed
                 })
             except queue.Full:
-                global _dropped_count
-                with _dropped_lock:
-                    _dropped_count += 1
+                _count_dropped(1)
 
 class SyslogServer:
     def __init__(self, host="0.0.0.0", port=514):
@@ -50,6 +109,9 @@ class SyslogServer:
         try:
             self._server = socketserver.UDPServer((self.host, self.port), SyslogUDPHandler)
             self._server.socket.settimeout(1.0)
+            # 一度に大量に届いても OS 側であふれにくいよう、受信バッファを広げる
+            self._server.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+            _start_store_thread()
             self.running = True   # スレッド開始前に立てる（開始直後のwhileチェックのレース回避）
             self._thread = threading.Thread(target=self._serve, daemon=True)
             self._thread.start()
