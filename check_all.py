@@ -14,6 +14,8 @@
                       TLSの外側の検知が当たり、普通の通信に当たらないか
   6. テスト pcap    - check_test_pcaps.py --no-external で、test_pcaps/ の攻撃 pcap に
                       当たり、普通の通信の pcap に当たらないか（Suricata/Snort は使わない）
+  7. パケットの読み取り - test_packet_core.py で、IPv6・リンク種別・分割された攻撃・
+                      通信の向き・スキャンの判定条件が正しいか
 
 実行:  python3 check_all.py
 終了コード: 全チェック合格時 0 / いずれか失敗時 1
@@ -134,10 +136,18 @@ def check_ips_detection() -> Result:
 
 
 def check_detection_engine() -> Result:
-    r = Result("内蔵検知エンジン")
+    return _run_check_script("内蔵検知エンジン", "test_detection_engine.py")
+
+
+def check_packet_core() -> Result:
+    return _run_check_script("パケットの読み取り", "test_packet_core.py")
+
+
+def _run_check_script(name: str, script: str) -> Result:
+    r = Result(name)
     t0 = time.time()
     proc = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "test_detection_engine.py")],
+        [sys.executable, str(REPO_ROOT / script)],
         capture_output=True, text=True, cwd=REPO_ROOT,
     )
     r.elapsed = time.time() - t0
@@ -174,7 +184,7 @@ def print_result(r: Result):
 def main():
     t0 = time.time()
     results = [check_syntax(), check_tests(), check_ips_signatures(), check_ips_detection(),
-               check_detection_engine(), check_test_pcaps()]
+               check_detection_engine(), check_test_pcaps(), check_packet_core()]
     print("=" * 70)
     for r in results:
         print_result(r)

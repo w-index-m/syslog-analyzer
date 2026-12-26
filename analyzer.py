@@ -1292,6 +1292,12 @@ def _build_pcap_prompt(pcap_result: dict) -> str:
                      "この2つは原因箇所が全く異なるため、報告では明確に区別して"
                      "どちらの可能性が高いかを述べてください。")
 
+    _parse_warning = (r.get("parse_stats") or {}).get("warning")
+    if _parse_warning:
+        lines.append("")
+        lines.append(f"【⚠️ 解析できていないパケットがあります】{_parse_warning}")
+        lines.append("    ※検知が無いことを「問題なし」と断定せず、未解析の分があることを報告に明記してください。")
+
     if r.get("scan_patterns"):
         try:
             lines.append("")

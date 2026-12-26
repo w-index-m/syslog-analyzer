@@ -4,6 +4,7 @@
   "signatures": [
     {
       "id": "WEB-SQLI-1",
+      "direction": "to_server",
       "category": "SQLインジェクション",
       "severity": "high",
       "binary": false,
@@ -16,6 +17,7 @@
     },
     {
       "id": "WEB-XSS-1",
+      "direction": "to_server",
       "category": "クロスサイトスクリプティング(XSS)",
       "severity": "high",
       "binary": false,
@@ -28,6 +30,7 @@
     },
     {
       "id": "WEB-TRAVERSAL-1",
+      "direction": "to_server",
       "category": "ディレクトリトラバーサル",
       "severity": "high",
       "binary": false,
@@ -40,6 +43,7 @@
     },
     {
       "id": "WEB-CMDI-1",
+      "direction": "to_server",
       "category": "コマンドインジェクション",
       "severity": "critical",
       "binary": false,
@@ -100,6 +104,7 @@
     },
     {
       "id": "SCAN-TOOL-UA",
+      "direction": "to_server",
       "category": "スキャナー/攻撃ツール",
       "severity": "medium",
       "binary": false,
@@ -112,10 +117,11 @@
     },
     {
       "id": "SCAN-TOOL-KATANA-UA",
+      "direction": "to_server",
       "category": "スキャナー/攻撃ツール",
       "severity": "low",
       "binary": false,
-      "pattern": "(?i)(?=.*intel\\s*mac\\s*os\\s*x\\s*11_1\\b)(?=.*chrome/87\\.0\\.4280\\.88\\b).*",
+      "pattern": "(?im)^(?=.*intel\\s*mac\\s*os\\s*x\\s*11_1\\b)(?=.*chrome/87\\.0\\.4280\\.88\\b).*",
       "cve": "",
       "description": "ProjectDiscovery Katana（Webクローラー）のハードコード済みデフォルトUser-Agent（Chrome 87偽装）との一致候補。StrixやCairn等AI自律ペンテストエージェントがワーカーに同梱する例がある。ただし本物の非常に古いChrome 87利用者とも完全一致するため弱い兆候として扱い、同一送信元のvuln_scan_detections等の挙動ベース検知と合わせて判断すること（単独では遮断等の判断材料にしない）。",
       "recommended_action": "単独で確定とせず、同一送信元の多数パスアクセス(vuln_scan_detections)やポートスキャン兆候と合わせて評価する。許可されたペネトレーション試験の場合は想定内。",
@@ -124,6 +130,7 @@
     },
     {
       "id": "WEB-SSRF-1",
+      "direction": "to_server",
       "category": "SSRF(サーバーサイドリクエストフォージェリ)",
       "severity": "high",
       "binary": false,
@@ -136,6 +143,7 @@
     },
     {
       "id": "WEB-XXE-1",
+      "direction": "to_server",
       "category": "XXE(XML外部実体参照)",
       "severity": "high",
       "binary": false,
@@ -148,6 +156,7 @@
     },
     {
       "id": "WEB-NOSQLI-1",
+      "direction": "to_server",
       "category": "NoSQLインジェクション",
       "severity": "high",
       "binary": false,
@@ -160,6 +169,7 @@
     },
     {
       "id": "WEB-LDAPI-1",
+      "direction": "to_server",
       "category": "LDAPインジェクション",
       "severity": "medium",
       "binary": false,
@@ -172,6 +182,7 @@
     },
     {
       "id": "WEB-OPENREDIRECT-1",
+      "direction": "to_server",
       "category": "オープンリダイレクト",
       "severity": "low",
       "binary": false,
@@ -196,6 +207,7 @@
     },
     {
       "id": "WEB-AUTHBYPASS-1",
+      "direction": "to_server",
       "category": "認証回避/デフォルト認証情報",
       "severity": "high",
       "binary": false,
@@ -208,6 +220,7 @@
     },
     {
       "id": "WEB-SENSITIVE",
+      "direction": "to_server",
       "category": "機密ファイルへのアクセス試行",
       "severity": "medium",
       "binary": false,
@@ -391,7 +404,7 @@
       "category": "ランサムウェア身代金要求メッセージ",
       "severity": "critical",
       "binary": false,
-      "pattern": "(?is)(?=.*(files?\\s+(have|has)\\s+been\\s+encrypted|encrypted\\s+all\\s+your\\s+files|your\\s+(network|data)\\s+(has|have)\\s+been\\s+encrypted))(?=.*(decrypt|recovery\\s+key|recover\\s+your\\s+files))(?=.*(\\.onion|tor\\s+browser|tor\\s+project|negotiat))",
+      "pattern": "(?is)\\A(?=.*(files?\\s+(have|has)\\s+been\\s+encrypted|encrypted\\s+all\\s+your\\s+files|your\\s+(network|data)\\s+(has|have)\\s+been\\s+encrypted))(?=.*(decrypt|recovery\\s+key|recover\\s+your\\s+files))(?=.*(\\.onion|tor\\s+browser|tor\\s+project|negotiat))",
       "cve": "",
       "description": "「ファイルが暗号化された」「復号したければTor経由で交渉」という現行ランサムウェア（LockBit/Qilin/Akira/DragonForce等）に共通する身代金要求メッセージの定型文。ファミリー固有の拡張子/ノートファイル名は攻撃ごとに変化するため、内容ベースで検知する。",
       "recommended_action": "該当ホストをネットワークから隔離し、暗号化範囲・侵入経路（RDP/VPN/フィッシング等）を調査。バックアップからの復旧を優先し、身代金は支払わない。",
@@ -400,6 +413,7 @@
     },
     {
       "id": "CVE-CITRIXBLEED2",
+      "direction": "to_server",
       "category": "Citrix Bleed 2 / NetScaler認証バイパス (CVE-2025-5777)",
       "severity": "critical",
       "binary": false,
@@ -412,10 +426,11 @@
     },
     {
       "id": "CVE-PHP2SHELL",
+      "direction": "to_server",
       "category": "PHP session.upload_progress RCE「php2shell」(CVE-2026-109618/CVE-2026-109619)",
       "severity": "high",
       "binary": false,
-      "pattern": "(?is)(?=.*Content-Disposition:\\s*form-data;\\s*name=\"PHP_SESSION_UPLOAD_PROGRESS\")(?=.*Content-Disposition:\\s*form-data;\\s*name=\"PHPSESSID\")",
+      "pattern": "(?is)\\A(?=.*Content-Disposition:\\s*form-data;\\s*name=\"PHP_SESSION_UPLOAD_PROGRESS\")(?=.*Content-Disposition:\\s*form-data;\\s*name=\"PHPSESSID\")",
       "cve": "CVE-2026-109618",
       "description": "PHPのsession.upload_progress機能(マルチパートPOSTのPHP_SESSION_UPLOAD_PROGRESSフィールド)を悪用したセッションファイル汚染/UAF攻撃「php2shell」の可能性がある要求。本機能は進捗バー表示用の正規機能でもあるため、PHPSESSIDが同一要求内に（Cookieではなくボディのフィールドとして）同居している場合のみ検知する。未パッチのPHP(8.2.35/8.3.36/8.4.27/8.5.12未満、8.1以前はEOL)が影響を受ける。誤検知の可能性があるため要確認。",
       "recommended_action": "PHPを修正バージョンへ更新。更新できない場合はsession.upload_progress.enabled=0を設定しワーカー再起動。送信元IPの精査と該当ホストの侵害有無を確認。",
@@ -424,6 +439,7 @@
     },
     {
       "id": "CVE-F5-ICONTROL-AUTHBYPASS",
+      "direction": "to_server",
       "category": "F5 BIG-IP iControl REST 認証回避 (CVE-2022-1388)",
       "severity": "critical",
       "binary": false,
@@ -436,6 +452,7 @@
     },
     {
       "id": "CVE-F5-TMUI-RCE",
+      "direction": "to_server",
       "category": "F5 BIG-IP TMUI リモートコード実行 (CVE-2020-5902)",
       "severity": "critical",
       "binary": false,
@@ -448,6 +465,7 @@
     },
     {
       "id": "CVE-FORTIOS-SSLVPN-TRAVERSAL",
+      "direction": "to_server",
       "category": "FortiOS SSL-VPN パストラバーサル (CVE-2018-13379)",
       "severity": "critical",
       "binary": false,
@@ -460,6 +478,7 @@
     },
     {
       "id": "CVE-FORTIOS-AUTHBYPASS",
+      "direction": "to_server",
       "category": "FortiOS / FortiProxy 管理 API 認証回避 (CVE-2022-40684)",
       "severity": "critical",
       "binary": false,
@@ -472,6 +491,7 @@
     },
     {
       "id": "CVE-PANOS-GP-SESSID",
+      "direction": "to_server",
       "category": "PAN-OS GlobalProtect コマンドインジェクション (CVE-2024-3400)",
       "severity": "critical",
       "binary": false,
@@ -484,6 +504,7 @@
     },
     {
       "id": "CVE-IOSXE-WEBUI",
+      "direction": "to_server",
       "category": "Cisco IOS XE Web UI 権限昇格 (CVE-2023-20198)",
       "severity": "critical",
       "binary": false,
@@ -496,6 +517,7 @@
     },
     {
       "id": "CVE-CITRIX-ADC-TRAVERSAL",
+      "direction": "to_server",
       "category": "Citrix ADC / Gateway パストラバーサル (CVE-2019-19781)",
       "severity": "critical",
       "binary": false,
@@ -508,6 +530,7 @@
     },
     {
       "id": "CVE-IVANTI-ICS",
+      "direction": "to_server",
       "category": "Ivanti Connect Secure 認証回避＋コマンドインジェクション (CVE-2023-46805 / CVE-2024-21887)",
       "severity": "critical",
       "binary": false,
@@ -520,6 +543,7 @@
     },
     {
       "id": "CVE-CONFLUENCE-OGNL",
+      "direction": "to_server",
       "category": "Confluence OGNL インジェクション (CVE-2022-26134)",
       "severity": "critical",
       "binary": false,
@@ -532,6 +556,7 @@
     },
     {
       "id": "CVE-SPRING4SHELL",
+      "direction": "to_server",
       "category": "Spring Framework リモートコード実行 Spring4Shell (CVE-2022-22965)",
       "severity": "critical",
       "binary": false,
@@ -544,6 +569,7 @@
     },
     {
       "id": "CVE-MOVEIT-SQLI",
+      "direction": "to_server",
       "category": "MOVEit Transfer SQL インジェクション (CVE-2023-34362)",
       "severity": "critical",
       "binary": false,
@@ -556,6 +582,7 @@
     },
     {
       "id": "CVE-EXCHANGE-PROXYLOGON",
+      "direction": "to_server",
       "category": "Exchange ProxyLogon / ProxyShell (CVE-2021-26855 / CVE-2021-34473)",
       "severity": "critical",
       "binary": false,

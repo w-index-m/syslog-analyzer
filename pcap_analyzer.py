@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import hmac
 import io
+import ipaddress
 import re
 import struct
 import socket
@@ -23,6 +24,8 @@ import dpkt
 import ai_service_domains as _ai_svc
 import worm_target_ports as _worm_ports
 import deception as _deception
+from packet_core import (IP_TYPES, ConnTracker, FrameDecoder, StreamScanner, ip_fragment,
+                         ip_str as _ip_str, looks_like_tls)
 
 # ══════════════════════════════════════════════════════════════════
 #  アップロード自動解凍（zip/gzip でまとめられた pcap・syslog を展開）
@@ -650,7 +653,7 @@ def _load_signatures_from(path) -> list:
                 "pattern_str": pattern_str,
                 "cve": s.get("cve", ""), "desc": s.get("description", ""),
                 "action": s.get("recommended_action", ""), "ref": s.get("reference", ""),
-                "source": s.get("source", ""),
+                "source": s.get("source", ""), "dir": s.get("direction", ""),
             })
         except Exception as e:
             print(f"[ips] 不正なシグネチャ {s.get('id')}: {e}")
@@ -839,20 +842,50 @@ def reload_ips_signatures() -> int:
     return len(_IPS_SIGNATURES)
 
 
+_ASCII_TEXT = bytes(range(0x20, 0x7F)) + b"\r\n\t"
+_ASCII_ALL = bytes(range(0x80))
+
+
+def _looks_text(chunk: bytes) -> bool:
+    """文字として読める部分が 75% 以上か。
+
+    厳密な UTF-8 で判定すると、2000 バイトの境目で日本語が切れたり、不正なバイトが
+    1 つ混ざったりしただけでバイナリ扱いになり、照合が丸ごと飛ばされてしまう。
+    全パケットで呼ぶので、1 文字ずつ見ずにバイト列のまま数える。
+    """
+    need = len(chunk) * 0.75
+    text = len(chunk) - len(chunk.translate(None, _ASCII_TEXT))
+    if text >= need:
+        return True
+    high = chunk.translate(None, _ASCII_ALL)
+    if text + len(high) < need:
+        return False
+    valid = len(chunk.decode("utf-8", errors="ignore").encode("utf-8").translate(None, _ASCII_ALL))
+    return text + valid >= need
+
+
 def scan_ips_signatures(payload: bytes, ctx: dict | None = None) -> list:
     """
     ペイロードを簡易IPSシグネチャと照合し、一致した攻撃パターンを返す。
 
     ctx（任意）: {"proto": "TCP"/"UDP", "src", "dst", "sp", "dp", "to_server"}。
     取り込んだ Snort/Suricata ルールは ctx を使ってポート・向きも判定する。
+    組み込みシグネチャで direction が "to_server" のもの（Web への要求に出る攻撃）は、
+    サーバーからの応答だと分かっているときは照合しない。攻撃を解説するページなどの誤検知を防ぐ。
+
+    見るのは先頭 2000 バイト。TCP でそれより後ろ・パケットをまたぐ部分は、
+    StreamScanner がつないだデータを ctx["stream"] 付きで渡してくる
+    （"start"=接続の先頭から / "middle"=途中から）。
     """
     hits = []
     if not payload:
         return hits
-    chunk = payload[:2000]
+    stream = (ctx or {}).get("stream")
+    from_server = (ctx or {}).get("to_server") is False
+    chunk = payload if stream else payload[:2000]
     # テキスト系シグネチャは印字可能なペイロードのみ対象（バイナリでの誤検知防止）。
     # バイナリ系シグネチャ(binary=true)は暗号化されていない生バイト列を常に検査する。
-    is_text = _mostly_printable(chunk, threshold=0.75)
+    is_text = _looks_text(chunk)
     # URLエンコードを回避した攻撃も拾えるよう、デコード版でも照合する
     try:
         decoded = urllib.parse.unquote_to_bytes(chunk)
@@ -868,6 +901,10 @@ def scan_ips_signatures(payload: bytes, ctx: dict | None = None) -> list:
     _rule_bufs = None
     for sig in _IPS_SIGNATURES:
         if sig.get("snort") is None:
+            continue
+        # offset や dsize は「パケットの中の位置・長さ」なので、途中から切り出した
+        # ストリームには当てはまらない
+        if stream and (stream != "start" or sig["snort"].get("dsize") is not None):
             continue
         try:
             if _rule_bufs is None:
@@ -896,6 +933,8 @@ def scan_ips_signatures(payload: bytes, ctx: dict | None = None) -> list:
         sig = _IPS_SIGNATURES[i]
         if sig.get("snort") is not None:
             continue  # ルールエンジンで既に判定済み
+        if from_server and sig.get("dir") == "to_server":
+            continue
         if sig.get("bin"):
             targets = [chunk]
         elif is_text:
@@ -917,6 +956,39 @@ def scan_ips_signatures(payload: bytes, ctx: dict | None = None) -> list:
     return hits
 
 
+class _FlowDirection:
+    """どちらがサーバーかを、確かな手掛かりから順に判断する。"""
+
+    def __init__(self):
+        self._clients: set = set()      # クライアント→サーバー向きの (src, dst, sport, dport)
+
+    def packet(self, src, dst, sport, dport, flags, payload):
+        key, rev = (src, dst, sport, dport), (dst, src, dport, sport)
+        if flags & dpkt.tcp.TH_SYN:
+            client = rev if flags & dpkt.tcp.TH_ACK else key
+            self._clients.discard((client[1], client[0], client[3], client[2]))
+            self._clients.add(client)
+        elif payload and key not in self._clients and rev not in self._clients:
+            # 接続の途中から始まったキャプチャ: HTTP の 1 行目で見分ける
+            if _HTTP_STATUS_RE.match(payload):
+                self._clients.add(rev)
+            elif _HTTP_REQUEST_RE.match(payload):
+                self._clients.add(key)
+
+    def to_server(self, proto, src, dst, sp, dp):
+        """True=サーバー宛て / False=サーバーから / None=分からない"""
+        if proto == "TCP":
+            if (src, dst, sp, dp) in self._clients:
+                return True
+            if (dst, src, dp, sp) in self._clients:
+                return False
+        if dp < 1024 <= sp:
+            return True
+        if sp < 1024 <= dp:
+            return False
+        return None
+
+
 def analyze_pcap_lite(data: bytes) -> dict:
     """
     analyze_pcap()の軽量サブセット版。IPS/IDSシグネチャ照合（SQLi/Webシェル/
@@ -933,26 +1005,33 @@ def analyze_pcap_lite(data: bytes) -> dict:
         worm_propagation  横断スキャン検知（同一ポート・多数宛先）
         scan_patterns     単純なポートスキャン検知（1送信元・多数ポート）
         total_packets     解析パケット数
+        parse_stats       読めたパケットの内訳（読めなかった分があれば warning に説明）
         error             str | None
     """
     result = {
         "ips_alerts": [], "worm_propagation": [], "scan_patterns": [],
-        "total_packets": 0, "error": None,
+        "total_packets": 0, "parse_stats": {}, "error": None,
     }
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception as e:
         result["error"] = f"ファイル読み込みエラー: {e}"
         return result
 
-    syn_sent: dict[tuple, float] = {}
+    conns = ConnTracker()
+    direction = _FlowDirection()
     horiz_scan: dict[tuple, set] = defaultdict(set)
     ips_hits: dict[tuple, dict] = {}
 
-    def _record_ips(src, dst, sp, dp, payload, ts):
-        for sig in scan_ips_signatures(payload):
+    def _record_ips(src, dst, sp, dp, payload, ts, stream=None):
+        ctx = {"proto": "TCP", "src": src, "dst": dst, "sp": sp, "dp": dp, "stream": stream,
+               "to_server": direction.to_server("TCP", src, dst, sp, dp)}
+        for sig in scan_ips_signatures(payload, ctx):
             key = (src, dst, dp, sig["sig_id"])
             entry = ips_hits.get(key)
+            if stream and entry is not None:
+                continue    # パケット単位の照合で数えてある
             if entry is None:
                 ips_hits[key] = {
                     "protocol": "TCP", "src": src, "dst": dst,
@@ -967,14 +1046,19 @@ def analyze_pcap_lite(data: bytes) -> dict:
             else:
                 entry["count"] += 1
 
+    # 機器のメモリが少ないので、同時に追う接続と順序待ちのデータを通常版より絞る
+    streams = StreamScanner(
+        lambda k, data, ts, at_start: _record_ips(*k, data, ts, "start" if at_start else "middle"),
+        max_flows=1024, max_pending=4 << 20, max_stream=1 << 20)
+
     try:
         for ts, raw_pkt in reader:
             result["total_packets"] += 1
             try:
-                eth = dpkt.ethernet.Ethernet(raw_pkt)
+                eth = _decode(raw_pkt)
             except Exception:
                 continue
-            if not isinstance(eth.data, dpkt.ip.IP):
+            if not isinstance(eth.data, IP_TYPES):
                 continue
             ip = eth.data
             if not isinstance(ip.data, dpkt.tcp.TCP):
@@ -988,15 +1072,23 @@ def analyze_pcap_lite(data: bytes) -> dict:
             is_syn = bool(flags & dpkt.tcp.TH_SYN)
             is_ack = bool(flags & dpkt.tcp.TH_ACK)
 
-            if is_syn and not is_ack:
-                syn_sent[(src, dst, sport, dport)] = ts
-                horiz_scan[(src, dport)].add(dst)
+            payload = bytes(tcp.data)
 
-            if len(tcp.data) > 0:
-                _record_ips(src, dst, sport, dport, bytes(tcp.data), ts)
+            conns.packet(src, dst, sport, dport, flags, len(payload), ts)
+            direction.packet(src, dst, sport, dport, flags, payload)
+            if is_syn:
+                streams.syn((src, dst, sport, dport), tcp.seq)
+                if not is_ack:
+                    horiz_scan[(src, dport)].add(dst)
+
+            if payload:
+                _record_ips(src, dst, sport, dport, payload, ts)
+                streams.feed((src, dst, sport, dport), tcp.seq + (1 if is_syn else 0), payload, ts)
+        streams.finish()
     except Exception as e:
         result["error"] = f"解析エラー: {e}"
         return result
+    result["parse_stats"] = _decode.stats()
 
     _sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
     result["ips_alerts"] = sorted(
@@ -1017,17 +1109,7 @@ def analyze_pcap_lite(data: bytes) -> dict:
             })
     result["worm_propagation"].sort(key=lambda x: x["distinct_dsts"], reverse=True)
 
-    _scan_ports_by_src: dict = {}
-    for (src, dst, sp, dp) in syn_sent:
-        _scan_ports_by_src.setdefault(src, set()).add(dp)
-    for src, ports in _scan_ports_by_src.items():
-        if len(ports) >= 8:
-            result["scan_patterns"].append({
-                "type": "port_scan",
-                "severity": "high" if len(ports) >= 30 else "medium",
-                "src": src,
-                "detail": f"{src} から {len(ports)} 個の異なるポートへ接続要求 — ポートスキャンの可能性",
-            })
+    result["scan_patterns"] = conns.port_scans()
     result["scan_patterns"].sort(
         key=lambda x: (0 if x["severity"] == "high" else 1), reverse=False)
 
@@ -1078,13 +1160,23 @@ MOS_LABELS = {
 
 
 # ── ユーティリティ ───────────────────────────────────────────────
-def _ip_str(raw: bytes) -> str:
-    try:   return socket.inet_ntoa(raw)
-    except Exception: return "?"
+_IP6_ULA = ipaddress.IPv6Network("fc00::/7")
 
 
 def _is_private_ip(ip: str) -> bool:
-    """RFC1918プライベート/ローカルIPか判定する（外部宛て持ち出し判定用）。"""
+    """プライベート/ローカルIPか判定する（外部宛て持ち出し判定用）。
+
+    IPv6 は ULA・リンクローカル・ループバック・マルチキャストを内部とみなす。
+    """
+    if ":" in ip:
+        try:
+            v6 = ipaddress.IPv6Address(ip)
+        except ValueError:
+            return False
+        if v6.ipv4_mapped:
+            return _is_private_ip(str(v6.ipv4_mapped))
+        return (v6 in _IP6_ULA or v6.is_link_local or v6.is_loopback
+                or v6.is_multicast or v6.is_unspecified)
     try:
         o = [int(x) for x in ip.split(".")]
     except Exception:
@@ -1115,6 +1207,10 @@ def _is_ping_filler(payload: bytes) -> bool:
         if len(body) >= 8 and all((body[i + 1] - body[i]) % 256 == 1 for i in range(len(body) - 1)):
             return True
     return False
+
+
+def _host_port(ip: str, port: int) -> str:
+    return f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
 
 
 def _ts_str(ts: float) -> str:
@@ -2449,13 +2545,14 @@ def analyze_pcap(data: bytes) -> dict:
         "unknown_proto_hints": [],
         "session_id_correlations": [],
         "voip_streams": [], "voip_avg_mos": 0.0, "voip_stream_count": 0, "voip_poor_streams": 0,
-        "total_packets": 0,
+        "total_packets": 0, "parse_stats": {},
         "capture_start": "", "capture_end": "", "capture_duration_sec": 0,
         "error": None,
     }
 
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception as e:
         result["error"] = f"ファイル読み込みエラー: {e}"; return result
 
@@ -2579,18 +2676,8 @@ def analyze_pcap(data: bytes) -> dict:
     # シグネチャ型IPS: (src,dst,dport,sig_id) -> {count, sample, ...} で重複集約
     ips_hits: dict = {}
 
-    def _guess_to_server(proto_name, src, dst, sp, dp):
-        # TCP は SYN を送った側をクライアントとみなす。分からなければポート番号で推定
-        if proto_name == "TCP":
-            if (src, dst, sp, dp) in syn_sent:
-                return True
-            if (dst, src, dp, sp) in syn_sent:
-                return False
-        if dp < 1024 <= sp:
-            return True
-        if sp < 1024 <= dp:
-            return False
-        return None
+    direction = _FlowDirection()
+    conns = ConnTracker()
 
     # 取り込みルールの threshold / detection_filter（同じ相手で何秒に何回）の状態
     _count_filter_hits: dict = {}
@@ -2610,10 +2697,15 @@ def analyze_pcap(data: bytes) -> dict:
             return len(times) > cf["count"]
         return len(times) >= cf["count"]
 
-    def _record_ips(proto_name, src, dst, sp, dp, payload, ts):
-        _ctx = {"proto": proto_name, "src": src, "dst": dst, "sp": sp, "dp": dp,
-                "to_server": _guess_to_server(proto_name, src, dst, sp, dp)}
+    def _record_ips(proto_name, src, dst, sp, dp, payload, ts, stream=None):
+        _ctx = {"proto": proto_name, "src": src, "dst": dst, "sp": sp, "dp": dp, "stream": stream,
+                "to_server": direction.to_server(proto_name, src, dst, sp, dp)}
         for sig in scan_ips_signatures(payload, _ctx):
+            # つないだデータでの一致は、パケット単位で見つからなかったものだけを足す
+            # （回数を条件にするルールは、二重に数えないようパケット単位に任せる）
+            if stream and (sig["sig_id"] in _count_filters
+                           or (src, dst, dp, sig["sig_id"]) in ips_hits):
+                continue
             if not _passes_count_filter(sig["sig_id"], src, dst, ts):
                 continue
             key = (src, dst, dp, sig["sig_id"])
@@ -2631,9 +2723,13 @@ def analyze_pcap(data: bytes) -> dict:
                     "partial": sig.get("partial", False),
                     "ignored_conditions": sig.get("ignored_conditions", []),
                     "count": 1, "first_seen": _ts_str(ts),
+                    "reassembled": bool(stream),
                 }
             else:
                 entry["count"] += 1
+
+    streams = StreamScanner(
+        lambda k, data, ts, at_start: _record_ips("TCP", *k, data, ts, "start" if at_start else "middle"))
 
     # DNSトンネリング検出用: ベースドメイン -> {queries, sub_lengths, qtypes, sample_subs, clients}
     dns_by_domain: dict[str, dict] = {}
@@ -2677,12 +2773,12 @@ def analyze_pcap(data: bytes) -> dict:
             timestamps.append(ts)
 
             try:
-                eth = dpkt.ethernet.Ethernet(raw_pkt)
+                eth = _decode(raw_pkt)
             except Exception:
                 continue
 
             # ── IP ──────────────────────────────────────
-            if isinstance(eth.data, dpkt.ip.IP):
+            if isinstance(eth.data, IP_TYPES):
                 ip  = eth.data
                 src = _ip_str(ip.src)
                 dst = _ip_str(ip.dst)
@@ -2710,8 +2806,7 @@ def analyze_pcap(data: bytes) -> dict:
                     _g["as_dst"] = True; _g["packets"] += 1; _g["peers"].add(src)
 
                 # IP フラグメント検出
-                is_mf      = bool(ip.off & dpkt.ip.IP_MF)
-                frag_offset = ip.off & dpkt.ip.IP_OFFMASK  # 8-byte units
+                is_mf, frag_offset = ip_fragment(ip)
                 if is_mf or frag_offset > 0:
                     ip_frag_count[(src, dst, ip.p)] += 1
 
@@ -2725,7 +2820,7 @@ def analyze_pcap(data: bytes) -> dict:
 
                 # ── OSPF(89): Hello間隔/エリア/認証方式の不一致検知 ──
                 # （Helloのタイマー値・エリアIDは認証有無に関わらず平文で読める）
-                if ip.p == 89:
+                if ip.p == 89 and isinstance(ip, dpkt.ip.IP):   # OSPFv3(IPv6) は形式が違う
                     try:
                         _oh = _parse_ospf_hello(bytes(ip.data))
                     except Exception:
@@ -2815,6 +2910,13 @@ def analyze_pcap(data: bytes) -> dict:
                     elif is_syn and is_ack:
                         syn_ack_received.add((src, dst, sport, dport))
                     data_len = len(tcp.data)
+                    conns.packet(src, dst, sport, dport, flags, data_len, ts)
+                    direction.packet(src, dst, sport, dport, flags, tcp.data)
+                    if is_syn:
+                        streams.syn((src, dst, sport, dport), tcp.seq)
+                    if data_len > 0:
+                        streams.feed((src, dst, sport, dport), tcp.seq + (1 if is_syn else 0),
+                                     bytes(tcp.data), ts)
                     if data_len > 0:
                         flow_key = (src, dst, sport, dport)
                         pkt_sig  = (tcp.seq, data_len)
@@ -2981,7 +3083,7 @@ def analyze_pcap(data: bytes) -> dict:
                     # TLS ポートの平文（復号した通信のミラー・設定ミス等）も IPS では見る。
                     # TLS のレコード（先頭が 0x14〜0x17 0x03）は暗号文なので見ない
                     if (data_len > 0 and (sport in TLS_PORTS or dport in TLS_PORTS)
-                            and not (0x14 <= tcp.data[0] <= 0x17 and data_len > 1 and tcp.data[1] == 0x03)):
+                            and not looks_like_tls(tcp.data)):
                         _record_ips("TCP", src, dst, sport, dport, bytes(tcp.data), ts)
                     # CTF flag{...}/Base64候補の検出（暗号化されたTLSポートは除く）
                     if data_len > 0 and not (sport in TLS_PORTS or dport in TLS_PORTS):
@@ -3497,8 +3599,12 @@ def analyze_pcap(data: bytes) -> dict:
                     arp_table[sender_ip] = sender_mac
                 except Exception: pass
 
+        streams.finish()
     except Exception as e:
         result["error"] = f"パケット解析中エラー: {e}"
+
+    result["parse_stats"] = {**_decode.stats(), "stream_gaps": streams.gaps,
+                             "streams_truncated": streams.truncated}
 
     # ── 後処理 ─────────────────────────────────────────────────────
 
@@ -3563,19 +3669,9 @@ def analyze_pcap(data: bytes) -> dict:
     result["deception_alerts"].sort(key=lambda x: x["packet_count"], reverse=True)
 
     # ポートスキャン / DDoS(SYNフラッド) の兆候検出
-    # ・ポートスキャン: 単一送信元IPが多数の異なる宛先ポートへSYNを送信
+    # ・ポートスキャン: 判定条件は ConnTracker.port_scans() を参照
     # ・SYNフラッド/DDoS: 単一の宛先(IP:ポート)へ多数の送信元IPからSYN未応答が集中
-    _scan_ports_by_src = {}
-    for (src, dst, sp, dp) in syn_sent:
-        _scan_ports_by_src.setdefault(src, set()).add(dp)
-    for src, ports in _scan_ports_by_src.items():
-        if len(ports) >= 8:
-            result["scan_patterns"].append({
-                "type": "port_scan",
-                "severity": "high" if len(ports) >= 30 else "medium",
-                "src": src,
-                "detail": f"{src} から {len(ports)} 個の異なるポートへ接続要求 — ポートスキャンの可能性",
-            })
+    result["scan_patterns"].extend(conns.port_scans())
 
     _flood_src_by_dst = {}
     for e in result["tcp_syn_no_synack"]:
@@ -4889,6 +4985,7 @@ def get_conversations(data: bytes) -> list:
     """
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception:
         return []
 
@@ -4897,10 +4994,10 @@ def get_conversations(data: bytes) -> list:
 
     for ts, raw_pkt in reader:
         try:
-            eth = dpkt.ethernet.Ethernet(raw_pkt)
+            eth = _decode(raw_pkt)
         except Exception:
             continue
-        if not isinstance(eth.data, dpkt.ip.IP):
+        if not isinstance(eth.data, IP_TYPES):
             continue
 
         ip    = eth.data
@@ -5008,6 +5105,7 @@ def get_http_transactions(data: bytes) -> list:
     """
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception:
         return []
 
@@ -5017,10 +5115,10 @@ def get_http_transactions(data: bytes) -> list:
 
     for ts, raw_pkt in reader:
         try:
-            eth = dpkt.ethernet.Ethernet(raw_pkt)
+            eth = _decode(raw_pkt)
         except Exception:
             continue
-        if not isinstance(eth.data, dpkt.ip.IP):
+        if not isinstance(eth.data, IP_TYPES):
             continue
         ip = eth.data
         if not isinstance(ip.data, dpkt.tcp.TCP):
@@ -5064,7 +5162,7 @@ def get_http_transactions(data: bytes) -> list:
                 "method": m.group(1).decode("ascii"),
                 "path": m.group(2).decode("latin-1")[:300],
                 "ts": ts,
-                "client": f"{src}:{sport}", "server": f"{dst}:{dport}",
+                "client": _host_port(src, sport), "server": _host_port(dst, dport),
                 "trace_id": trace_m.group(1).decode("latin-1").strip() if trace_m else None,
             })
         else:
@@ -5162,6 +5260,7 @@ def get_top_talkers(data: bytes, top_n: int = 20) -> list:
     """送受信バイト数が多いIPアドレスランキング。"""
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception:
         return []
 
@@ -5170,10 +5269,10 @@ def get_top_talkers(data: bytes, top_n: int = 20) -> list:
     )
     for ts, raw_pkt in reader:
         try:
-            eth = dpkt.ethernet.Ethernet(raw_pkt)
+            eth = _decode(raw_pkt)
         except Exception:
             continue
-        if not isinstance(eth.data, dpkt.ip.IP):
+        if not isinstance(eth.data, IP_TYPES):
             continue
         pip  = eth.data
         src  = _ip_str(pip.src)
@@ -5382,16 +5481,17 @@ def get_tcp_streams(data: bytes) -> list:
     """
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception:
         return []
 
     flows: dict = {}
     for ts, raw_pkt in reader:
         try:
-            eth = dpkt.ethernet.Ethernet(raw_pkt)
+            eth = _decode(raw_pkt)
         except Exception:
             continue
-        if not isinstance(eth.data, dpkt.ip.IP):
+        if not isinstance(eth.data, IP_TYPES):
             continue
         ip = eth.data
         if not isinstance(ip.data, dpkt.tcp.TCP):
@@ -6241,6 +6341,7 @@ def filter_pcap(
     """IP・ポート・プロトコル・キーワードでパケットを絞り込む。"""
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception:
         return []
 
@@ -6251,7 +6352,7 @@ def filter_pcap(
     for ts, raw_pkt in reader:
         if len(matched) >= max_packets: break
         try:
-            eth = dpkt.ethernet.Ethernet(raw_pkt)
+            eth = _decode(raw_pkt)
         except Exception:
             continue
 
@@ -6259,7 +6360,7 @@ def filter_pcap(
         pkt_sport = pkt_dport = 0
         pkt_proto = ""; pkt_info = ""; payload_text = ""
 
-        if isinstance(eth.data, dpkt.ip.IP):
+        if isinstance(eth.data, IP_TYPES):
             pip = eth.data
             pkt_src = _ip_str(pip.src)
             pkt_dst = _ip_str(pip.dst)
@@ -6390,6 +6491,7 @@ def grep_pcap(data: bytes, pattern: str, mode: str = "text",
     # ── パケット単位で検索 ──
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception as e:
         result["error"] = f"読み込みエラー: {e}"
         return result
@@ -6398,11 +6500,11 @@ def grep_pcap(data: bytes, pattern: str, mode: str = "text",
             result["truncated"] = True
             break
         try:
-            eth = dpkt.ethernet.Ethernet(raw_pkt)
+            eth = _decode(raw_pkt)
         except Exception:
             continue
         src = dst = "?"; sport = dport = 0; proto = ""; payload = b""
-        if isinstance(eth.data, dpkt.ip.IP):
+        if isinstance(eth.data, IP_TYPES):
             pip = eth.data; src = _ip_str(pip.src); dst = _ip_str(pip.dst)
             if isinstance(pip.data, dpkt.tcp.TCP):
                 proto = "TCP"; sport = pip.data.sport; dport = pip.data.dport
@@ -6438,6 +6540,7 @@ def get_packet_timeline(data: bytes, interval_ms: int = 100) -> dict:
     """
     try:
         reader, _ = _open_capture(data)
+        _decode = FrameDecoder(reader)
     except Exception as e:
         return {"error": str(e), "timeline": [], "protocols": {}}
 
@@ -6462,8 +6565,8 @@ def get_packet_timeline(data: bytes, interval_ms: int = 100) -> dict:
 
             proto = "other"
             try:
-                eth = dpkt.ethernet.Ethernet(raw_pkt)
-                if isinstance(eth.data, dpkt.ip.IP):
+                eth = _decode(raw_pkt)
+                if isinstance(eth.data, IP_TYPES):
                     pip = eth.data
                     if isinstance(pip.data, dpkt.tcp.TCP):
                         proto = "tcp"

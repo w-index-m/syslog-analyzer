@@ -4733,6 +4733,13 @@ with tab_pcap:
             # ── 概要 ───────────────────────────────────
             st.markdown("---")
             st.markdown("### 📊 キャプチャ概要")
+            _pst = res.get("parse_stats") or {}
+            if _pst.get("warning"):
+                st.warning(f"⚠️ {_pst['warning']}")
+            if _pst:
+                st.caption(f"リンク種別: {_pst['link_name']} / IPv4 {_pst['ipv4']:,}・IPv6 {_pst['ipv6']:,}"
+                           f"・ARP {_pst['arp']:,}・その他 {_pst['other']:,}"
+                           f"・読み取れず {_pst['unparsed']:,} パケット")
             ov_cols = st.columns(4)
             with ov_cols[0]:
                 st.metric("総パケット数", f"{res['total_packets']:,}")

@@ -240,6 +240,9 @@ def analyze_and_notify(pcap_bytes: bytes, syslog_host: str, syslog_port: int,
     if result.get("error"):
         print(f"[!] 解析エラー: {result['error']}", file=sys.stderr)
         return 0
+    _warning = (result.get("parse_stats") or {}).get("warning")
+    if _warning:
+        print(f"[!] {_warning}", file=sys.stderr)
 
     if site_stats_enabled:
         try:
