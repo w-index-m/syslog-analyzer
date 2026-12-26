@@ -130,7 +130,8 @@ def check_ja3(ja3: str) -> dict | None:
 
 def stats() -> dict:
     return {"ip_count": len(_INDICATORS["ips"]), "domain_count": len(_INDICATORS["domains"]),
-            "ja3_count": len(_INDICATORS.get("ja3", {}))}
+            "ja3_count": len(_INDICATORS.get("ja3", {})),
+            "feeds": sorted(set(_INDICATORS["sources"].values()))}
 
 
 def fetch_feeds(save: bool = True, timeout: int = 30) -> dict:

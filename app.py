@@ -445,6 +445,51 @@ def _render_external_ids_section(pcap_bytes, builtin_alerts, pcap_key: str = "",
                     "ids_vs_builtin.csv", f"{key_prefix}_ids_cmp_csv")
 
 
+def _render_risk_summary(summary: dict):
+    """パケット解析の結果から考えられるリスクを、重要な順に表示する。"""
+    _LV = {"critical": ("🔴", "至急"), "high": ("🟠", "要対応"), "medium": ("🟡", "確認"), "low": ("⚪", "参考")}
+    risks = summary["risks"]
+    st.markdown("---")
+    st.markdown("### ⚠️ 考えられるリスク")
+    main = [r for r in risks if r["level"] != "low"]
+    low = [r for r in risks if r["level"] == "low"]
+    if risks:
+        st.markdown("　".join(f"{ic} {lb} **{n}**" for lv, (ic, lb) in _LV.items()
+                             if (n := sum(r["level"] == lv for r in risks))))
+        st.caption("検知した内容を、端末やサーバーごとにまとめています。「疑い」は確定ではないので、"
+                   "根拠と下の詳細で確かめてください。")
+    if not main:
+        st.info("見た範囲では、対応が必要なリスクは見つかりませんでした。安全を保証するものではありません。")
+
+    def show(r):
+        ic, lb = _LV[r["level"]]
+        with st.container(border=True):
+            st.markdown(f"{ic} **【{lb}】{r['title']}**　`{r['host']}`")
+            ev = r["evidence"]
+            st.markdown("**根拠**\n" + "\n".join(f"- {_md_plain(e)}" for e in ev[:6])
+                        + (f"\n- ほか {len(ev) - 6}件" if len(ev) > 6 else ""))
+            st.markdown(f"**放置すると**　{r['impact']}\n\n**次にすること**　{r['action']}")
+
+    for r in main[:10]:
+        show(r)
+    if len(main) > 10:
+        with st.expander(f"ほか {len(main) - 10}件のリスク"):
+            for r in main[10:60]:
+                show(r)
+    if low:
+        with st.expander(f"⚪ 参考（単独では正常なことも多いもの）{len(low)}件"):
+            for r in low[:30]:
+                show(r)
+    if summary["limits"]:
+        st.caption("**この解析では分からないこと**\n" + "\n".join(f"- {x}" for x in summary["limits"]))
+
+
+def _md_plain(text: str) -> str:
+    """パケットから取り出した文字列が、書式やリンクとして解釈されないようにする。"""
+    import re as _re
+    return _re.sub(r"([\\`*_\[\]<>$#~|:])", r"\\\1", " ".join(text.split()))
+
+
 def _render_pcap_ai_diagnosis(res: dict, key_prefix: str = "main"):
     """
     pcap解析結果に対する「🤖 AI診断実行」ボタンとレポート表示。
@@ -4814,6 +4859,8 @@ with tab_pcap:
         if res["error"]:
             st.error(f"解析エラー: {res['error']}")
         else:
+            _risk_box = st.container()      # メールの検査が済んでから、下で中身を入れる
+
             # ── 概要 ───────────────────────────────────
             st.markdown("---")
             st.markdown("### 📊 キャプチャ概要")
@@ -5206,6 +5253,14 @@ with tab_pcap:
                 _mail_atts = []
                 print(f"[app] メール添付チェックをスキップ: {_mail_err}")
 
+            # ── ⚠️ 考えられるリスク（画面の先頭に表示） ──
+            with _risk_box:
+                try:
+                    import risk_summary as _rs
+                    _render_risk_summary(_rs.build(res, streams, _mail_atts))
+                except Exception as _risk_err:
+                    st.warning(f"リスクのまとめを作れませんでした: {_risk_err}")
+
             # ── 脆弱性スキャン/ポートスキャン検知のSlack通知 ──
             # Strix/Cairn等のAI自律ペンテストエージェントが同梱するNmap/Nuclei/ffuf等の
             # スキャンツールによる偵察は、UA文字列ではなく挙動（多数ポート/多数パスへの
@@ -5369,6 +5424,9 @@ with tab_pcap:
                         st.markdown(f"{_lv_icon.get(_hr['risk_level'],'⚪')} **{_hr['host']}** — "
                                     f"リスク {_hr['risk_score']}/100（{_hr['risk_level']}）: "
                                     + " + ".join(_hr["factors"]))
+                    _hr_low = sum(h["risk_score"] < 20 for h in _host_risk)
+                    if _hr_low:
+                        st.caption(f"ほか、20点未満の端末が {_hr_low}台あります（根拠は画面の先頭のまとめに含まれます）。")
 
                 # シグネチャ型（CVE/推奨対応つき・重大度フィルタあり）
                 if _ips_alerts:

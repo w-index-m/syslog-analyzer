@@ -3657,10 +3657,14 @@ def analyze_pcap(data: bytes) -> dict:
                 })
 
     # デセプション(おとりホスト)検知の確定
+    _decoy_pairs = set()
     for (_src, _dst, _decoy_ip), _dh in decoy_hits.items():
+        # 応答の向きは、先に通信を始めた側と区別する（おとり自身を疑わないため）
+        _initiator = (_dst, _src) not in _decoy_pairs
+        _decoy_pairs.add((_src, _dst))
         _label = f"（{_dh['label']}）" if _dh["label"] else ""
         result["deception_alerts"].append({
-            "src": _src, "dst": _dst, "decoy_ip": _decoy_ip,
+            "src": _src, "dst": _dst, "decoy_ip": _decoy_ip, "initiator": _initiator,
             "severity": "critical", "packet_count": _dh["count"],
             "timestamp": _ts_str(_dh["first_ts"]),
             "detail": f"{_src} → {_dst}: おとりホスト{_decoy_ip}{_label}への通信を検知"
@@ -4466,7 +4470,8 @@ def analyze_pcap(data: bytes) -> dict:
     for da in result["deception_alerts"]:
         # おとりホストへの接触は「触れるはずのない場所に触れた」という事実そのものが
         # 根拠のため、他の検知より大幅に重く配点し、1件でもほぼ確実に重大域へ入れる。
-        _add_risk(da["src"], 70, f"おとりホスト接触:{da['decoy_ip']}")
+        if da["initiator"]:
+            _add_risk(da["src"], 70, f"おとりホスト接触:{da['decoy_ip']}")
     for a in result["ips_alerts"]:
         _pts = {"critical": 40, "high": 25, "medium": 12, "low": 5}.get(a["severity"], 5)
         _add_risk(a["src"], _pts, f"IPS検知:{a['category']}")
@@ -4484,6 +4489,8 @@ def analyze_pcap(data: bytes) -> dict:
     for vs in result.get("vuln_scan_detections", []):
         _vs_pts = 30 if vs["severity"] == "critical" else 22 if vs["severity"] == "high" else 15
         _add_risk(vs["src"], _vs_pts, "脆弱性スキャン")
+    for ab in result["auth_bruteforce"]:
+        _add_risk(ab["client"], 25, "ログインの総当たり")
     for dt in result.get("dns_tunneling", []):
         # DNSトンネリングはクライアント側をリスク計上
         for _c in dns_by_domain.get(dt["domain"], {}).get("clients", []):
@@ -5478,6 +5485,9 @@ def get_tcp_streams(data: bytes) -> list:
     シーケンス番号順の並べ替え・重複除去のみを行う簡易実装で、大きく順序が
     乱れたキャプチャでの完全な正確性は保証しない（CTF問題等の比較的単純な
     キャプチャでの利用を想定）。
+
+    src は接続を始めた側（クライアント）。SYN / SYN-ACK で決め、どちらも写っていなければ
+    ポート番号（1024 未満をサーバー）で推定する。client_known は SYN / SYN-ACK で決めたとき True。
     """
     try:
         reader, _ = _open_capture(data)
@@ -5508,7 +5518,7 @@ def get_tcp_streams(data: bytes) -> list:
         f = flows.setdefault(ckey, {
             "src": ckey[0], "dst": ckey[1], "src_port": ckey[2], "dst_port": ckey[3],
             "c2s_segments": [], "s2c_segments": [], "packets": 0,
-            "start_ts": ts, "end_ts": ts,
+            "start_ts": ts, "end_ts": ts, "client_is_src": None,
             "has_syn": False, "has_fin": False, "has_rst": False,
         })
         f["packets"] += 1
@@ -5516,6 +5526,8 @@ def get_tcp_streams(data: bytes) -> list:
         f["end_ts"] = max(f["end_ts"], ts)
         if tcp.flags & dpkt.tcp.TH_SYN:
             f["has_syn"] = True
+            if f["client_is_src"] is None:
+                f["client_is_src"] = is_c2s != bool(tcp.flags & dpkt.tcp.TH_ACK)
         if tcp.flags & dpkt.tcp.TH_FIN:
             f["has_fin"] = True
         if tcp.flags & dpkt.tcp.TH_RST:
@@ -5530,8 +5542,14 @@ def get_tcp_streams(data: bytes) -> list:
         s2c_bytes = _reassemble_segments(f["s2c_segments"])
         if not c2s_bytes and not s2c_bytes:
             continue
+        client_known = f["client_is_src"] is not None
+        if not (f["client_is_src"] if client_known else not (f["src_port"] < 1024 <= f["dst_port"])):
+            f["src"], f["dst"] = f["dst"], f["src"]
+            f["src_port"], f["dst_port"] = f["dst_port"], f["src_port"]
+            c2s_bytes, s2c_bytes = s2c_bytes, c2s_bytes
         result.append({
             "src": f["src"], "dst": f["dst"], "src_port": f["src_port"], "dst_port": f["dst_port"],
+            "client_known": client_known,
             "packets": f["packets"],
             "start_ts": _ts_str(f["start_ts"]), "end_ts": _ts_str(f["end_ts"]),
             "client_to_server": c2s_bytes, "server_to_client": s2c_bytes,

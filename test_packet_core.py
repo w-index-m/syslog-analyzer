@@ -116,6 +116,13 @@ def test_decode():
 
     data = capture(request(SQLI, C6, V6))
     check("IPv6 の会話フローが出る", len(pa.get_conversations(data)) == 1)
+    for cli, srv in ((C, V), (V, C), ("203.0.113.9", V)):
+        for syn in (True, False):       # SYN が写っていなければポート番号で決める
+            pk = ([l3(cli, srv, 40000, 80, S)] if syn else []) + [
+                l3(cli, srv, 40000, 80, A | P, b"GET", 1001), l3(srv, cli, 80, 40000, A | P, b"200", 5001)]
+            s = pa.get_tcp_streams(capture([(T0 + i, p) for i, p in enumerate(pk)]))[0]
+            check(f"ストリームの向き {cli}→{srv} SYN{'あり' if syn else 'なし'}",
+                  (s["src"], s["dst_port"], s["client_to_server"], s["client_known"]) == (cli, 80, b"GET", syn), str(s))
     check("IPv6 のストリームを再構成できる", pa.get_tcp_streams(data)[0]["client_to_server"] == SQLI)
     check("IPv6 で絞り込める", len(pa.filter_pcap(data, ip=C6)) == 2)
 
