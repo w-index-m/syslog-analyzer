@@ -7065,7 +7065,8 @@ with tab_pcap:
             st.markdown("---")
             st.markdown("### ⏱️ HTTP応答時間（リクエスト/レスポンス対応付け）")
             st.caption("キャプチャ内のHTTP/1.xリクエストとレスポンスを対応付け、"
-                       "アプリケーション層の応答時間を計測します（TCPのRTTではありません）。"
+                       "応答が返るまでの時間を計測します。キャプチャした場所からサーバーまでの往復時間も含むため、"
+                       "サーバーの処理時間に近いのは、サーバー側で取ったキャプチャだけです。"
                        "HTTPS（TLS）は中身が見えないため対象外です。")
             _http_cache_key = f"{st.session_state.get('_pcap_key', '')}_http_txns"
             if st.session_state.get("_http_txns_key") != _http_cache_key:

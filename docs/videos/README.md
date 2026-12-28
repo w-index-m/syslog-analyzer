@@ -52,6 +52,11 @@ ffmpegで合成した著作権フリーのアンビエントBGM・ffmpeg結合�
 10. CTF・フォレンジック機能
 11. まとめ
 
+> **動画の内容の訂正**（日本語版・英語版とも）
+> - 「1,200件超のルール」は、外部のルールを取り込んだ環境での件数です。リポジトリに入っているシグネチャは47件です。
+> - 「約20〜30倍高速化」は以前の構成での計測値です。取り込んだルールの多くは今はこの事前フィルタを通らないため、当てはまりません。
+> - HTTPの応答時間には、キャプチャした場所からサーバーまでの往復時間も含みます。サーバーの処理時間に近いのは、サーバー側で取ったときだけです。
+
 画面の数値・アドレス・ドメインはすべて説明用の合成データです。ナレーション原稿は
 [pcap-analysis-deep-dive.ja-script.md](pcap-analysis-deep-dive.ja-script.md)、
 制作パイプラインは[deep-dive-build/](deep-dive-build/)に置いています（詳細は`deep-dive-build/README.md`）。
@@ -82,6 +87,11 @@ measurement, E2E correlation across multiple capture points, per-host risk-score
 ATT&CK Navigator export, and CTF/forensics features. All data on screen is synthetic. The narration
 script is at [pcap-analysis-deep-dive.en-script.md](pcap-analysis-deep-dive.en-script.md); the build
 pipeline is under [deep-dive-build/](deep-dive-build/) (see `deep-dive-build/README.md`).
+
+> **Corrections to the video** (both languages)
+> - "Over 1,200 rules" was the count in an environment where external rules had been imported. The repository ships 47 signatures.
+> - "~20–30x faster" was measured on an earlier design. Most imported rules no longer go through this pre-filter, so the figure does not apply today.
+> - HTTP response time includes the round trip between the capture point and the server. It approximates server processing time only when captured at the server.
 
 **日本語版:** [pcap-analysis-deep-dive.ja.mp4](pcap-analysis-deep-dive.ja.mp4) (3 min 29 s). Script at
 [pcap-analysis-deep-dive.ja-script.md](pcap-analysis-deep-dive.ja-script.md); same 11-point outline.

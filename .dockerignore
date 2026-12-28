@@ -1,0 +1,14 @@
+# イメージに入れないもの（手元のログや設定がイメージに混ざるのを防ぐ）
+.git
+.github
+**/__pycache__
+.venv
+venv
+*.db
+*.db-*
+*.pcap
+*.pcapng
+.env
+.streamlit/secrets.toml
+site_stats_reports
+docs/videos

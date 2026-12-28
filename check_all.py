@@ -115,6 +115,13 @@ def check_ips_signatures() -> Result:
                 re.compile(pattern.encode("utf-8"))
             except Exception as e:
                 problems.append(f"{fname}: シグネチャ「{sig_id}」のパターン不正: {e}")
+    # README の件数が、同梱の件数とずれていないか
+    builtin = REPO_ROOT / "ips_signatures.json"
+    if builtin.exists():
+        n = len(json.loads(builtin.read_text(encoding="utf-8")).get("signatures", []))
+        for fname in ("README.md", "README.en.md"):
+            if f"Signatures-{n}%20" not in (REPO_ROOT / fname).read_text(encoding="utf-8"):
+                problems.append(f"{fname}: シグネチャの件数が同梱の {n} 件と違います")
     r.elapsed = time.time() - t0
     if not checked_any:
         r.ok = False

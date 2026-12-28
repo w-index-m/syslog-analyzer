@@ -230,8 +230,9 @@ def get_pcap_top_talkers(file_path: str, top_n: int = 20) -> str:
 @mcp.tool()
 def get_pcap_http_transactions(file_path: str, slow_only: bool = False, limit: int = 50) -> str:
     """
-    pcapファイル内のHTTP/1.xリクエスト/レスポンスを対応付け、応答時間
-    （アプリケーション層の処理時間。TCPのRTTではない）を計測する。
+    pcapファイル内のHTTP/1.xリクエスト/レスポンスを対応付け、応答が返るまでの
+    時間を計測する。キャプチャした場所からサーバーまでの往復時間も含むので、サーバーの
+    処理時間に近いのは、サーバー側で取ったキャプチャだけ。
     HTTPSなど暗号化された通信は対象外。X-Request-Id等の相関IDヘッダーが
     あればtrace_idとして返す（複数キャプチャ地点をまたいだE2E相関には
     correlate_pcap_e2e_transactionsを使う）。

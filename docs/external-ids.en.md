@@ -2,7 +2,7 @@
 
 [日本語](external-ids.ja.md)
 
-The pcap tab's "🛡️ IPS検査" (IPS check) matches the first 2,000 bytes of each packet against the built-in signatures ([ips-signatures.en.md](ips-signatures.en.md)). It is a lightweight check.
+The pcap tab's "🛡️ IPS検査" (IPS check) matches packet contents against the built-in signatures ([ips-signatures.en.md](ips-signatures.en.md)). It is a lightweight check.
 When you want a real IDS engine to look at the capture, run Suricata or Snort on the same pcap and show the result in this app.
 
 ```mermaid

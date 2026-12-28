@@ -143,7 +143,7 @@ flowchart TB
 ```mermaid
 flowchart LR
   subgraph SIG["シグネチャ型"]
-    s1["既知攻撃パターン照合<br/>SQLi / XSS / Log4Shell / ワーム<br/>F5・FortiOS・PAN-OS 等の機器の脆弱性<br/>組み込み 46 件（ips_signatures.json）<br/>＋ Snort/Suricata/ET Open を取り込み可<br/>（ポート・向き・content の位置・pcre をルールどおりに照合）"]
+    s1["既知攻撃パターン照合<br/>SQLi / XSS / Log4Shell / ワーム<br/>F5・FortiOS・PAN-OS 等の機器の脆弱性<br/>組み込み 47 件（ips_signatures.json）<br/>＋ Snort/Suricata/ET Open を取り込み可<br/>（ポート・向き・content の位置・pcre をルールどおりに照合）"]
     s2["YARA ルール<br/>メール添付・抽出ファイル"]
   end
   subgraph ANO["アノマリ型"]
@@ -380,7 +380,7 @@ flowchart LR
 
 - **TLS/SSL は復号しません。** HTTPS の URL や本文は見られず、SNI・宛先・量・タイミングからの検知です。
 - 検知は**ヒューリスティック**です。誤検知・見逃しがあるので、内容は目で確認してください。
-- 組み込みの IPS シグネチャは `ips_signatures.json` の **46 件**です。Snort / Suricata / ET Open ルールを `ips_rule_import.py` で取り込むと増やせます（手順は [IPS シグネチャの中身と増やし方](ips-signatures.ja.md)）。取り込んだルールは条件どおりに照合しますが、1 パケットずつで、TCP の組み立て直しと `flowbits` などの状態は扱いません。
+- 組み込みの IPS シグネチャは `ips_signatures.json` の **47 件**です。Snort / Suricata / ET Open ルールを `ips_rule_import.py` で取り込むと増やせます（手順は [IPS シグネチャの中身と増やし方](ips-signatures.ja.md)）。取り込んだルールは条件どおりに照合しますが、つないだ TCP のデータは接続の先頭の約 4KB までで、`flowbits` などの状態は扱いません。
 - 既知の悪性 JA3 の一覧は**リポジトリに入っていません**。脅威インテリジェンスの取得（`threat_intel.py`）で SSLBL の JA3 一覧を取り込んだときに使われます。同じ JA3 の正規ツールもあるので、接続先と合わせて確認してください。
 - 産業用プロトコルの警告は **Modbus TCP のみ**です（DNP3 はポート定義だけで、検知はありません）。
 - syslog の受信は **UDP のみ**です。ポート 514 は管理者権限が必要なので、試すときは 5140 がおすすめです。

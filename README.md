@@ -4,7 +4,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-Live%20Demo-FF4B4B?logo=streamlit&logoColor=white)](https://netscore-ai.streamlit.app/)
-[![IPS Signatures](https://img.shields.io/badge/IPS%20Signatures-1600%2B-informational)](ips_signatures.json)
+[![IPS Signatures](https://img.shields.io/badge/IPS%20Signatures-47%20built--in-informational)](ips_signatures.json)
 
 ネットワークの **監視・ログ解析・パケット解析** を、AI（LLM）による日本語診断つきで行えるオールインワンツールです。
 FortiGate/Palo Alto/CiscoなどのUTM/IPSログから侵入検知・マルウェア・DoSを自動サマリー、pcapからは横展開(Lateral Movement)8手口・C2ビーコニング・フィッシングメール・非標準ポートTLSまで検知します。
@@ -35,7 +35,7 @@ FortiGate/Palo Alto/CiscoなどのUTM/IPSログから侵入検知・マルウェ
 |------|------|
 | 🩺 状態監視 | SNMPで機器のCPU/メモリ/回線を収集し、信号機表示・グラフ化・閾値アラート（品質ルーブリック / MRTG風 / SNMPモニター） |
 | 📜 ログ解析 | syslog受信・show log貼り付けをAIが日本語診断し、バグ/運用/情報に自動仕分け。FortiGate/Palo Alto等のUTM/IPSログは攻撃カテゴリ別（侵入検知・マルウェア・DoS等）の検知サマリーも自動集計 |
-| 📦 パケット解析 | pcapからTCP問題・スキャン・VoIP品質・ICMPリダイレクト等を検出＋AI診断。IPS/IDS的検査（シグネチャ・アノマリ・振る舞い型）、横展開(PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer)検知、**脆弱性スキャン検知**（多数パスへの機械的アクセス・Nikto/Nuclei等共通の挙動）、メールのフィッシング検知（添付・ヘッダー・本文リンク先）、非標準ポートでのTLS通信検知、QUIC/HTTP3のSNI抽出、WireGuard/OpenVPN検知、YARAルールスキャン、GeoIP/ASN判定、MITRE ATT&CK Navigator出力、**HTTP応答時間計測**（`get_http_transactions()`：リクエスト/レスポンスの対応付けとアプリ層処理時間の算出。TLSは対象外）＋**複数キャプチャ地点をまたいだE2E相関**（`correlate_e2e_transactions()`：X-Request-Id/traceparent等の相関IDヘッダーが伝播している場合のみ、クライアント→LB→APサーバー等のホップをつなぎ合わせ、どのホップが遅いかを特定）。HTTP応答時間は📦パケット解析タブ内でダッシュボード表示（トランザクション一覧・遅延フラグ・パス別応答時間グラフ）。CTF/フォレンジック機能（flag検出・TCPストリーム再構成・ファイル抽出）も対応 |
+| 📦 パケット解析 | pcapからTCP問題・スキャン・VoIP品質・ICMPリダイレクト等を検出＋AI診断。IPS/IDS的検査（シグネチャ・アノマリ・振る舞い型）、横展開(PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer)検知、**脆弱性スキャン検知**（多数パスへの機械的アクセス・Nikto/Nuclei等共通の挙動）、メールのフィッシング検知（添付・ヘッダー・本文リンク先）、非標準ポートでのTLS通信検知、QUIC/HTTP3のSNI抽出、WireGuard/OpenVPN検知、YARAルールスキャン、GeoIP/ASN判定、MITRE ATT&CK Navigator出力、**HTTP応答時間計測**（`get_http_transactions()`：リクエストからレスポンスまでの時間を算出。キャプチャした場所からサーバーまでの往復時間も含むので、サーバーの処理時間に近いのはサーバー側で取ったときだけ。TLSは対象外）＋**複数キャプチャ地点をまたいだE2E相関**（`correlate_e2e_transactions()`：X-Request-Id/traceparent等の相関IDヘッダーが伝播している場合のみ、クライアント→LB→APサーバー等のホップをつなぎ合わせ、どのホップが遅いかを特定）。HTTP応答時間は📦パケット解析タブ内でダッシュボード表示（トランザクション一覧・遅延フラグ・パス別応答時間グラフ）。CTF/フォレンジック機能（flag検出・TCPストリーム再構成・ファイル抽出）も対応 |
 | 🌊 フロー/経路 | NetFlow集計・トポロジー自動検出。能動型の合成監視（HTTP/ping/**traceroute**）にも対応：ターゲットを登録すると定期的にHTTP応答時間・ping RTTを計測しトレンド表示、tracerouteはホップごとの遅延を可視化し**前回計測からの経路変更を自動検知** |
 | 🗂️ 機器コンフィグ | インターフェース/ルーティング設定の登録に加え、FortiGateはAIによるコンフィグレビュー（セキュリティ懸念点・SSLインスペクション設定等）にも対応 |
 | 📊 アクセス解析 | 公開アプリの訪問者数・国別内訳を自前で記録（Google Sheets連携オプション付き） |
@@ -67,7 +67,7 @@ AI解析は **Gemini / Groq（無料枠あり）/ Claude / Ollama（完全ロー
 - **🆕 初めて出たログの型**：似たログを自動で1つの型にまとめ、その機器で初めて出た型を知らせる（24時間かつ100件の学習後）。AIは使わない
 - SNMP Trap受信・SNMPポーリング（スループット差分計算・64bitカウンタ対応・閾値監視）
 - AI解析結果の品質チェック（LLM-as-a-Judge）
-- **🛡️ IPS/IDS的検査**：シグネチャ型（1600件超。取り込んだSnort/Suricataルールはポート・向き・content位置どおりに照合、Aho-Corasickによる事前フィルタで高速照合）・アノマリ型（ポートスキャン〈SYN・FIN/NULL/Xmas・UDP〉/ping・ARPスイープ/DDoS/DNSトンネリング/**脆弱性スキャン**）・振る舞い型（横展開8手口＝PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer、C2ビーコニング、データ持ち出し、TLSの外形の異常＝SNIなし・既知の悪性JA3）・脅威インテリジェンス照合をホスト別リスクスコアに集約。各検知を種別・深刻度に応じた重み（例: IPS検知critical=40点/high=25点、ポートスキャン=20点、C2ビーコニング=25点等）で送信元ホストごとに加算（上限100点）し、単体では見逃しがちな「複数の怪しい挙動の重なり」を重大/高/中/低の4段階で可視化
+- **🛡️ IPS/IDS的検査**：シグネチャ型（組み込み47件。Aho-Corasickで候補を絞ってから照合。[Snort/Suricataのルールを追加で取り込む](docs/ips-signatures.ja.md)こともでき、ポート・向き・content位置どおりに照合）・アノマリ型（ポートスキャン〈SYN・FIN/NULL/Xmas・UDP〉/ping・ARPスイープ/DDoS/DNSトンネリング/**脆弱性スキャン**）・振る舞い型（横展開8手口＝PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer、C2ビーコニング、データ持ち出し、TLSの外形の異常＝SNIなし・既知の悪性JA3）・脅威インテリジェンス照合をホスト別リスクスコアに集約。各検知を種別・深刻度に応じた重み（例: IPS検知critical=40点/high=25点、ポートスキャン=20点、C2ビーコニング=25点等）で送信元ホストごとに加算（上限100点）し、単体では見逃しがちな「複数の怪しい挙動の重なり」を重大/高/中/低の4段階で可視化
 - **📧 メールのフィッシング/ランサムウェア配布検知**：添付ファイル（EICAR/実行ファイル/マクロ/ランサムノート典型ファイル名/暗号化済みファイル名パターン）、ヘッダー（件名の緊急性訴求・From/Reply-To不一致・表示名なりすまし）、本文中のリンク先（ブランドなりすまし・URL短縮・punycode・IP直リンク）を検査
 - **🌐 通信の可視化**：GeoIP（監視対象国）・ASN/クラウド判定・非標準ポートでのTLS通信（プロキシ経由/ポート偽装）検知・JA3/JA3S・[JA4/JA4S](https://github.com/FoxIO-LLC/ja4)（JA3後継のTLSフィンガープリンティング）算出・QUIC/HTTP3のSNI抽出（RFC 9001準拠のInitial鍵導出）・WireGuard/OpenVPN検知
 - **🧬 YARAルールスキャン**：メール添付・pcapから抽出したファイルをYARAルールと照合（コミュニティ公開ルールの取り込みにも対応）
@@ -152,6 +152,26 @@ streamlit run app.py
 ```
 
 ブラウザで **http://localhost:8501** を開く。
+
+### Docker で起動する
+
+```bash
+docker compose up -d --build    # 起動（初回は Snort 3 のビルドに時間がかかります）
+docker compose logs -f syslog   # 受信サービスの様子を見る
+docker compose down             # 停止（記録は syslog-data ボリュームに残ります）
+```
+
+| サービス | 接続先 |
+|---|---|
+| 画面 | http://localhost:8501 |
+| REST API | http://localhost:8000/docs |
+| syslog 受信 | UDP 514（機器の転送先に、Docker を動かしているホストの IP を指定） |
+
+- syslog は受信専用のサービスが保存します。画面のサイドバーに「停止中」と出ていても受信しているので、「▶ 起動」は不要です。
+- 受信したログに AI の解説は自動では付きません。ログの一覧やファイアウォールの判定は使えます。
+- NetFlow・sFlow・SNMP Trap の受信ポートは公開していません。
+- 画面と API に認証はありません。信頼できるネットワークの中だけで使ってください。
+- 時刻は日本時間です。変えるときは `TZ=UTC docker compose up -d` のように指定します。
 
 ---
 

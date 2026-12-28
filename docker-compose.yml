@@ -1,3 +1,10 @@
+# 起動:  docker compose up -d --build   （使い方は README の「Docker で起動する」）
+
+# 3 つのサービスで同じ DB と時刻を使う。時刻がずれると「直近○時間」の集計が合わなくなる
+x-environment: &environment
+  DB_PATH: /data/syslog.db
+  TZ: ${TZ:-Asia/Tokyo}
+
 services:
 
   # ─────────────────────────
@@ -11,8 +18,7 @@ services:
       - "8501:8501"        # ブラウザ: http://localhost:8501
     volumes:
       - syslog-data:/data  # DB を永続化
-    environment:
-      - DB_PATH=/data/syslog.db
+    environment: *environment
     restart: unless-stopped
     depends_on:
       - api
@@ -28,8 +34,7 @@ services:
       - "8000:8000"        # API: http://localhost:8000/docs
     volumes:
       - syslog-data:/data
-    environment:
-      - DB_PATH=/data/syslog.db
+    environment: *environment
     restart: unless-stopped
 
   # ─────────────────────────
@@ -38,39 +43,12 @@ services:
   syslog:
     build: .
     container_name: syslog-receiver
-    command: python -c "
-import syslog_server, db, time
-db.init_db()
-srv = syslog_server.SyslogServer('0.0.0.0', 514)
-srv.start()
-print('syslog receiver started on UDP 514')
-while True:
-    import queue
-    try:
-        item = syslog_server.log_queue.get(timeout=1)
-        p = item['parsed']
-        import json
-        import sqlite3, os
-        from datetime import datetime
-        from pathlib import Path
-        DB_PATH = os.environ.get('DB_PATH', str(Path('/data/syslog.db')))
-        with sqlite3.connect(DB_PATH) as conn:
-            conn.execute('''INSERT INTO logs
-                (received_at,source_ip,raw,vendor,severity,facility,hostname,process,message,tags)
-                VALUES (?,?,?,?,?,?,?,?,?,?)''',
-                (datetime.now().isoformat(), item['source_ip'], item['raw'],
-                 p.get('vendor',''), p.get('severity',''), p.get('facility',''),
-                 p.get('hostname',''), p.get('process',''), p.get('message',''),
-                 json.dumps(p.get('tags',[]), ensure_ascii=False)))
-            conn.commit()
-    except: pass
-"
+    command: python -u syslog_server.py --port 514
     ports:
-      - "514:514/udp"      # Cisco の logging host でここを指定
+      - "514:514/udp"      # 機器の syslog 転送先に、このホストの IP を指定する
     volumes:
       - syslog-data:/data
-    environment:
-      - DB_PATH=/data/syslog.db
+    environment: *environment
     restart: unless-stopped
 
 volumes:

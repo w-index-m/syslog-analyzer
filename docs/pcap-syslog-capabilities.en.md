@@ -143,7 +143,7 @@ flowchart TB
 ```mermaid
 flowchart LR
   subgraph SIG["Signature"]
-    s1["Known attack patterns<br/>SQLi / XSS / Log4Shell / worms<br/>F5, FortiOS, PAN-OS and other device CVEs<br/>46 built in (ips_signatures.json)<br/>+ import Snort/Suricata/ET Open rules<br/>(ports, direction, content positions and pcre evaluated as written)"]
+    s1["Known attack patterns<br/>SQLi / XSS / Log4Shell / worms<br/>F5, FortiOS, PAN-OS and other device CVEs<br/>47 built in (ips_signatures.json)<br/>+ import Snort/Suricata/ET Open rules<br/>(ports, direction, content positions and pcre evaluated as written)"]
     s2["YARA rules<br/>mail attachments, carved files"]
   end
   subgraph ANO["Anomaly"]
@@ -380,7 +380,7 @@ flowchart LR
 
 - **TLS/SSL is not decrypted.** HTTPS URLs and bodies are not visible; detection uses SNI, destination, volume and timing.
 - Detections are **heuristics**. Expect false positives and misses, and check the content yourself.
-- The built-in IPS signatures in `ips_signatures.json` number **46**. Import Snort / Suricata / ET Open rules with `ips_rule_import.py` to add more (see [IPS signatures: what is built in and how to add more](ips-signatures.en.md)). Imported rules are evaluated by their conditions, but per packet: no TCP reassembly and no `flowbits` state.
+- The built-in IPS signatures in `ips_signatures.json` number **47**. Import Snort / Suricata / ET Open rules with `ips_rule_import.py` to add more (see [IPS signatures: what is built in and how to add more](ips-signatures.en.md)). Imported rules are evaluated by their conditions, but reassembled TCP data is limited to about the first 4 KB of a connection, and `flowbits` state is not tracked.
 - **No known-bad JA3 list is bundled.** The SSLBL JA3 list is used once it has been fetched by the threat-intelligence update (`threat_intel.py`). Legitimate tools can share a JA3, so check the destination too.
 - Industrial-protocol warnings cover **Modbus TCP only** (DNP3 has a port defined but no detection).
 - syslog reception is **UDP only**. Port 514 needs admin rights, so 5140 is the easier choice for trying it out.

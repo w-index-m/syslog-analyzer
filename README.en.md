@@ -4,7 +4,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-Live%20Demo-FF4B4B?logo=streamlit&logoColor=white)](https://netscore-ai.streamlit.app/)
-[![IPS Signatures](https://img.shields.io/badge/IPS%20Signatures-1600%2B-informational)](ips_signatures.json)
+[![IPS Signatures](https://img.shields.io/badge/IPS%20Signatures-47%20built--in-informational)](ips_signatures.json)
 
 An all-in-one **network monitoring, log analysis, and packet analysis** tool with AI (LLM)-powered diagnostics.
 It auto-summarizes intrusion detection, malware, and DoS events from FortiGate/Palo Alto/Cisco UTM/IPS logs, and detects 8 lateral-movement techniques, C2 beaconing, phishing emails, and TLS over non-standard ports from pcap files.
@@ -33,7 +33,7 @@ If you find this useful, a ⭐ **Star** would be greatly appreciated.
 |------|------|
 | 🩺 Health monitoring | Collects CPU/memory/link stats via SNMP; traffic-light status, graphing, threshold alerts (quality rubric / MRTG-style / SNMP monitor) |
 | 📜 Log analysis | AI-driven Japanese diagnosis of received syslog / pasted `show log` output, auto-classified into bugs/operations/info. FortiGate/Palo Alto UTM/IPS logs are also auto-aggregated into an attack-category summary (intrusion detection, malware, DoS, etc.) |
-| 📦 Packet analysis | Detects TCP anomalies, scans, VoIP quality issues, ICMP redirects, etc. from pcap files + AI diagnosis. IPS/IDS-style inspection (signature-based, anomaly-based, behavior-based), lateral-movement detection (PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer), **vulnerability-scan detection** (mechanical access to many paths — the behavior common to Nikto/Nuclei etc.), email phishing detection (attachments/headers/body links), TLS-over-non-standard-port detection, QUIC/HTTP3 SNI extraction, WireGuard/OpenVPN detection, YARA rule scanning, GeoIP/ASN lookup, MITRE ATT&CK Navigator export, **HTTP response-time measurement** (`get_http_transactions()`: pairs requests with responses and computes application-layer processing time; TLS traffic is out of scope) plus **E2E correlation across multiple capture points** (`correlate_e2e_transactions()`: stitches hops such as client→LB→app server together and identifies the slowest hop, but only when a correlation-ID header like X-Request-Id/traceparent is propagated unchanged across them). HTTP response-time data is visualized as a dashboard inside the 📦 Packet analysis tab (transaction table, slow-request flag, per-path latency chart). Also includes CTF/forensics features (flag detection, TCP stream reassembly, file extraction) |
+| 📦 Packet analysis | Detects TCP anomalies, scans, VoIP quality issues, ICMP redirects, etc. from pcap files + AI diagnosis. IPS/IDS-style inspection (signature-based, anomaly-based, behavior-based), lateral-movement detection (PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer), **vulnerability-scan detection** (mechanical access to many paths — the behavior common to Nikto/Nuclei etc.), email phishing detection (attachments/headers/body links), TLS-over-non-standard-port detection, QUIC/HTTP3 SNI extraction, WireGuard/OpenVPN detection, YARA rule scanning, GeoIP/ASN lookup, MITRE ATT&CK Navigator export, **HTTP response-time measurement** (`get_http_transactions()`: measures the time from request to response; this includes the round trip between the capture point and the server, so it approximates server processing time only when captured at the server; TLS traffic is out of scope) plus **E2E correlation across multiple capture points** (`correlate_e2e_transactions()`: stitches hops such as client→LB→app server together and identifies the slowest hop, but only when a correlation-ID header like X-Request-Id/traceparent is propagated unchanged across them). HTTP response-time data is visualized as a dashboard inside the 📦 Packet analysis tab (transaction table, slow-request flag, per-path latency chart). Also includes CTF/forensics features (flag detection, TCP stream reassembly, file extraction) |
 | 🌊 Flow/routing | NetFlow aggregation, automatic topology discovery. Also supports active synthetic monitoring (HTTP/ping/**traceroute**): register a target to periodically measure HTTP response time and ping RTT with trend charts; traceroute visualizes per-hop latency and **automatically detects path changes** since the previous run |
 | 🗂️ Device config | Register interface/routing configs; FortiGate additionally supports AI-powered config review (security concerns, SSL inspection settings, etc.) |
 | 📊 Access analytics | Self-hosted visitor count / country breakdown for the public app (optional Google Sheets integration) |
@@ -65,7 +65,7 @@ Choose your AI analysis engine from **Gemini / Groq (free tier available) / Clau
 - **🆕 First-seen log templates**: groups similar logs into templates and reports templates a device has never produced before (after learning for 24 hours and 100 logs). No AI involved
 - SNMP Trap receiving + SNMP polling (throughput delta calculation, 64-bit counter support, threshold monitoring)
 - Quality checks on AI analysis output (LLM-as-a-Judge)
-- **🛡️ IPS/IDS-style inspection**: signature-based (1,600+ rules; imported Snort/Suricata rules are evaluated with their ports, direction and content positions, pre-filtered with an Aho-Corasick index for fast matching), anomaly-based (port scans incl. SYN, FIN/NULL/Xmas and UDP, ping/ARP sweeps, DDoS, DNS tunneling, **vulnerability scanning**), and behavior-based (8 lateral-movement techniques = PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer, C2 beaconing, data exfiltration, TLS metadata anomalies such as no SNI or a known-bad JA3) detections plus threat-intel matching, all rolled up into a per-host risk score. Each finding adds weighted points by type and severity (e.g. critical IPS hit = 40, high = 25; port scan = 20; C2 beaconing = 25) to its source host, capped at 100, and classified into four levels (critical/high/medium/low) — surfacing hosts where several individually-minor signals add up
+- **🛡️ IPS/IDS-style inspection**: signature-based (47 built-in signatures, pre-filtered with an Aho-Corasick index; you can also [import Snort/Suricata rules](docs/ips-signatures.en.md), which are evaluated with their ports, direction and content positions), anomaly-based (port scans incl. SYN, FIN/NULL/Xmas and UDP, ping/ARP sweeps, DDoS, DNS tunneling, **vulnerability scanning**), and behavior-based (8 lateral-movement techniques = PsExec/WinRM/RDP/VNC/DCOM/SSH/Pass-the-Hash/Lateral Tool Transfer, C2 beaconing, data exfiltration, TLS metadata anomalies such as no SNI or a known-bad JA3) detections plus threat-intel matching, all rolled up into a per-host risk score. Each finding adds weighted points by type and severity (e.g. critical IPS hit = 40, high = 25; port scan = 20; C2 beaconing = 25) to its source host, capped at 100, and classified into four levels (critical/high/medium/low) — surfacing hosts where several individually-minor signals add up
 - **📧 Email phishing / ransomware-delivery detection**: inspects attachments (EICAR/executables/macros/typical ransom-note filenames/encrypted-file naming patterns), headers (urgency-driven subject lines, From/Reply-To mismatches, display-name spoofing), and body links (brand impersonation, URL shorteners, punycode, raw IP links)
 - **🌐 Traffic visibility**: GeoIP (watchlist countries), ASN/cloud-provider identification, TLS-over-non-standard-port detection (proxy tunneling/port disguising), JA3/JA3S and [JA4/JA4S](https://github.com/FoxIO-LLC/ja4) (JA3's successor) TLS fingerprinting, QUIC/HTTP3 SNI extraction (RFC 9001 Initial-key derivation), WireGuard/OpenVPN detection
 - **🧬 YARA rule scanning**: scans email attachments and files extracted from pcaps against YARA rules (supports importing community-published rulesets)
@@ -150,6 +150,26 @@ streamlit run app.py
 ```
 
 Open **http://localhost:8501** in your browser.
+
+### Running with Docker
+
+```bash
+docker compose up -d --build    # start (the first build takes a while: it compiles Snort 3)
+docker compose logs -f syslog   # watch the receiver
+docker compose down             # stop (records stay in the syslog-data volume)
+```
+
+| Service | Address |
+|---|---|
+| UI | http://localhost:8501 |
+| REST API | http://localhost:8000/docs |
+| syslog receiver | UDP 514 (point your devices at the Docker host's IP) |
+
+- A dedicated service receives and stores syslog. The sidebar may say it is stopped (停止中); logs are still being received, so there is no need to press "▶ 起動".
+- AI explanations are not added to received logs automatically. The log list and the firewall findings work as usual.
+- The NetFlow, sFlow and SNMP Trap ports are not published.
+- The UI and API have no authentication. Use them only on a network you trust.
+- Times are in Japan time by default. To change it: `TZ=UTC docker compose up -d`.
 
 ---
 

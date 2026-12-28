@@ -6,12 +6,15 @@ syslog の判定のテスト（一時 DB を使い、手元の syslog.db には�
   2. 不正ログイン（access_security.py）と期間の絞り込み
   3. ファイアウォールの判定（firewall_judge.py）
   4. ログの型と「初めて出た型」（log_templates.py）
+  5. 受信サービスが、止めた直前のログまで保存するか
 どれも、当たるべきものに当たり、普段の動きに当たらないことを確かめる。
 
 実行:  python3 test_syslog_detection.py
 """
 import os
+import socket
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -374,8 +377,48 @@ def test_speed():
         print(f"判定 1万件 {t:.2f}s / 型 5千件 {t2:.2f}s")
 
 
+def test_receiver_process():
+    """画面なしで動かす受信サービス（docker-compose.yml の syslog サービス）。"""
+    root = Path(__file__).resolve().parent
+    path = Path(_TMP.name) / "recv.db"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    cmd = [sys.executable, "-u", str(root / "syslog_server.py"), "--host", "127.0.0.1", "--port", str(port)]
+    env = {**os.environ, "DB_PATH": str(path)}
+    p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        first = p.stdout.readline()
+        check("受信サービスが起動する", "Listening" in first, first)
+        second = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30)
+        check("ポートが使用中なら、エラーで終わる", second.returncode == 1, second.stdout)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            for i in range(300):
+                s.sendto(ssh("h", f"192.0.2.{i % 250}").encode(), ("127.0.0.1", port))
+                if i % 20 == 19:
+                    time.sleep(0.01)
+        time.sleep(0.2)
+        p.terminate()
+        out, _ = p.communicate(timeout=15)
+        check("止めたときに正常に終わる", p.returncode == 0 and "0件" in out, (p.returncode, out))
+    finally:
+        p.kill()
+    with sqlite3.connect(path) as c:
+        n = c.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
+    check("止める直前のログも残る", n == 300, n)
+
+    try:
+        import yaml
+    except ImportError:
+        return
+    doc = yaml.safe_load((root / "docker-compose.yml").read_text(encoding="utf-8"))
+    envs = [s["environment"] for s in doc["services"].values()]
+    check("docker-compose.yml が読め、全サービスが同じ DB と時刻を使う",
+          len(envs) == 3 and all(e == envs[0] for e in envs) and {"DB_PATH", "TZ"} <= set(envs[0]), envs)
+
+
 def main() -> int:
-    for t in (test_parsers, test_login, test_firewall, test_templates, test_receive, test_speed):
+    for t in (test_parsers, test_login, test_firewall, test_templates, test_receive, test_receiver_process, test_speed):
         t()
     print(f"{OK}/{OK + len(FAILS)} 件 OK")
     for f in FAILS:

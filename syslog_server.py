@@ -144,3 +144,36 @@ def get_server(port=514) -> SyslogServer:
     if _server_instance is None:
         _server_instance = SyslogServer(port=port)
     return _server_instance
+
+
+def main() -> int:
+    """画面を使わず、受信と保存だけを続ける（docker-compose.yml の syslog サービス用）。"""
+    import argparse
+    import signal
+
+    ap = argparse.ArgumentParser(description="syslog を UDP で受信して DB に保存する")
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=5140)
+    args = ap.parse_args()
+
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    db.init_db()
+    srv = SyslogServer(args.host, args.port)
+    srv.start()
+    if not srv.running:
+        print(f"[SyslogServer] {srv.error}")
+        return 1
+    stop.wait()
+    srv.stop()
+    # 受信済みのログを保存しきってから終わる（docker stop は 10 秒で強制終了する）
+    deadline = time.monotonic() + 8
+    while log_queue.unfinished_tasks and time.monotonic() < deadline:
+        time.sleep(0.05)
+    print(f"[SyslogServer] 終了（保存できなかったログ: {log_queue.unfinished_tasks + get_dropped_count()}件）")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

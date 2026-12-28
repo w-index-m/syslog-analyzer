@@ -2,7 +2,7 @@
 
 [English](external-ids.en.md)
 
-pcap 解析の「🛡️ IPS検査」は、パケット先頭 2000 バイトを組み込みシグネチャ（[ips-signatures.ja.md](ips-signatures.ja.md)）と照合する簡易版です。
+pcap 解析の「🛡️ IPS検査」は、パケットの中身を組み込みシグネチャ（[ips-signatures.ja.md](ips-signatures.ja.md)）と照合する簡易版です。
 本物の IDS エンジンでしっかり見たいときは、Suricata か Snort に同じ pcap を読ませて、その結果をこのアプリで表示できます。
 
 ```mermaid

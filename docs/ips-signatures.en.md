@@ -6,21 +6,21 @@ Signature-based detection in pcap analysis combines two files.
 
 ```mermaid
 flowchart LR
-  A["ips_signatures.json<br/>built in, in the repository<br/>46 signatures"] --> M["pcap_analyzer.py<br/>merged at startup"]
+  A["ips_signatures.json<br/>built in, in the repository<br/>47 signatures"] --> M["pcap_analyzer.py<br/>merged at startup"]
   B["ips_signatures_imported.json<br/>made by ips_rule_import.py<br/>(git-ignored)"] -.if present.-> M
   R["Snort / Suricata rules<br/>(ET Open, Snort Community, ...)"] --> I["ips_rule_import.py"] --> B
-  M --> S["Built-in: regex on the first 2000 bytes of each packet<br/>also matched after URL decoding"]
+  M --> S["Built-in: regex on each packet and on reassembled TCP data<br/>also matched after URL decoding"]
   M --> E["Imported rules: snort_rule_engine.py evaluates<br/>ports, direction, content positions, pcre and<br/>HTTP/DNS/TLS buffers as the rule says"]
 ```
 
-## Built-in signatures (46)
+## Built-in signatures (47)
 
 | Group | Count | Main contents |
 |---|---|---|
 | Web attacks | 15 | SQLi, XSS, path traversal, command injection, SSRF, XXE, Log4Shell, Shellshock, ... |
 | Old worms and known exploits | 11 | Code Red, Blaster, Slammer, EternalBlue, Mirai, EICAR, ... |
 | Network devices and business servers | 14 | The table below, plus Citrix Bleed 2 and php2shell |
-| Other | 6 | Reverse shells, scanner User-Agents, prompt injection, ransom notes |
+| Other | 7 | Reverse shells, scanner User-Agents, prompt injection, ransom notes |
 
 ### Network devices and business servers (12 added in December 2026)
 
@@ -93,13 +93,12 @@ What is evaluated:
 
 Limits:
 
-- **Matching is per packet.** TCP streams are not reassembled, so a request or response split across packets is not matched.
+- **Imported rules are matched per packet, and against reassembled data from the start of each connection (up to about 4 KB).** Content split across packets later in the stream is not matched. Rules with `dsize` are matched per packet only.
 - Options that can't be evaluated, such as `flowbits:isset`, `byte_test`, `byte_jump` and `threshold`, are **ignored and the rest of the rule is still evaluated**. Alerts from these rules are marked "some conditions ignored" and list which ones. They may be false positives, so confirm them with an external IDS engine ([external-ids.en.md](external-ids.en.md)).
 - `$EXTERNAL_NET` is treated as "any", so internal-to-internal traffic is still checked. `$HOME_NET` is the private ranges (10/8, 172.16/12, 192.168/16 and similar).
 - Severity comes from `classtype` (for example `trojan-activity` → critical, `attempted-recon` → medium, unknown → medium).
 - `ips_signatures_imported.json` is in `.gitignore`, so **it never reaches the repository**. Import again on each deployment.
-- Imported rules see the first 64 KB of each packet; built-in signatures see the first 2000 bytes.
+- Imported rules see the first 64 KB of each packet; built-in signatures see the first 2000 bytes. For TCP, anything beyond that is matched in the reassembled data (built-in signatures only, up to 4 MB per direction).
 - Speed: about 2 ms per packet with 3,000 test HTTP rules (measured in the development sandbox). Importing tens of thousands of rules makes analysis slow, so import only the categories you need.
 - An `ips_signatures_imported.json` made by the old importer (regex conversion) still works as regexes. Import again to get condition-based matching.
 
-> The README's "1600+" may refer to the count after an import, but the code doesn't confirm it. The built-in set in the repository is 46 signatures.
