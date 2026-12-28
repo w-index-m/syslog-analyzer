@@ -29,6 +29,7 @@ import health_engine as he
 import snmp_poller
 import analyzer
 import restconf_client as rc
+import retention
 from parsers import parse_syslog
 
 app = FastAPI(
@@ -45,6 +46,7 @@ app.add_middleware(
 )
 
 db.init_db()
+retention.start()
 
 
 # ─────────────────────────────────────────

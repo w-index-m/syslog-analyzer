@@ -20,6 +20,8 @@
                       初めて出たログの型の判定が当たり、普段の動きに当たらないか
   9. リスクのまとめ   - test_risk_summary.py で、攻撃がリスクとして載り、普通の通信や
                       外部の攻撃元を「感染」と言わないか
+ 10. 期間と自動削除   - test_retention.py で、「直近○時間」が日本時間でも正しく、
+                      期間を過ぎた記録だけが消えるか
 
 実行:  python3 check_all.py
 終了コード: 全チェック合格時 0 / いずれか失敗時 1
@@ -155,6 +157,10 @@ def check_risk_summary() -> Result:
     return _run_check_script("リスクのまとめ", "test_risk_summary.py")
 
 
+def check_retention() -> Result:
+    return _run_check_script("期間と自動削除", "test_retention.py")
+
+
 def _run_check_script(name: str, script: str) -> Result:
     r = Result(name)
     t0 = time.time()
@@ -197,7 +203,8 @@ def main():
     t0 = time.time()
     results = [check_syntax(), check_tests(), check_ips_signatures(), check_ips_detection(),
                check_detection_engine(), check_test_pcaps(), check_packet_core(),
-               check_syslog_detection(), check_risk_summary()]
+               check_syslog_detection(), check_risk_summary(),
+               check_retention()]
     print("=" * 70)
     for r in results:
         print_result(r)

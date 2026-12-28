@@ -484,6 +484,34 @@ def _render_risk_summary(summary: dict):
         st.caption("**この解析では分からないこと**\n" + "\n".join(f"- {x}" for x in summary["limits"]))
 
 
+def _render_retention_settings():
+    """保存期間の表示と変更。短くすると消えて戻せないので、件数を見せて確認してから保存する。"""
+    now = retention.get_settings()
+    size = retention.get_db_size()
+    show = lambda d: f"{d}日" if d else "消さない"
+    st.caption(f"期間を過ぎた記録は、1時間ごとに自動で消します。\n\n"
+               f"今の設定: 通信の記録 **{show(now['traffic_days'])}** / その他 **{show(now['other_days'])}**")
+    if _is_cloud_mode() and not _is_admin_authenticated():
+        return      # 公開環境では、訪問者が全員分の記録を消せてしまうため
+    traffic = st.number_input("通信の記録（日）", 0, 3650, now["traffic_days"], key="ret_traffic",
+                              help="ファイアウォールの通信ログと NetFlow。0 にすると消しません。"
+                                   "帯域トレンド用に、NetFlow の1時間ごとの合計は残します。")
+    other = st.number_input("その他のログと測定値（日）", 0, 3650, now["other_days"], key="ret_other",
+                            help="脅威やログインなどの syslog、SNMP、sFlow、応答時間など。0 にすると消しません。")
+    if (traffic, other) != (now["traffic_days"], now["other_days"]):
+        n = retention.count_expired(traffic, other)
+        if n:
+            st.warning(f"この設定にすると、今ある記録のうち {n:,}件 が消えます。元には戻せません。")
+        if st.button("この期間で保存", key="ret_save", width='stretch'):
+            retention.save_settings(traffic, other)
+            retention.run_soon()
+            st.rerun()
+    st.caption(f"データベース: {size['file_mb']:,.0f} MB（うち空き {size['free_mb']:,.0f} MB）。"
+               "消してもファイルは小さくなりませんが、空いた場所は次の記録に使われます。"
+               + (f"\n\n前回の削除: {now['last_run'].replace('T', ' ')}（{now['last_deleted']:,}件）"
+                  if now["last_run"] else ""))
+
+
 def _md_plain(text: str) -> str:
     """パケットから取り出した文字列が、書式やリンクとして解釈されないようにする。"""
     import re as _re
@@ -709,6 +737,8 @@ st.markdown("""
 # DB初期化
 # ─────────────────────────────────────────
 db.init_db()
+import retention
+retention.start()       # 保存期間を過ぎた記録を、裏で 1 時間ごとに消す
 
 # ─────────────────────────────────────────
 # アクセス解析（新規セッション発生を1訪問として記録。ページ描画はブロックしない）
@@ -1384,6 +1414,9 @@ with st.sidebar:
     if st.button("🗑️ 全ログ削除", width='stretch'):
         db.clear_logs()
         st.success("クリアしました")
+
+    with st.expander("🧹 記録の保存期間", expanded=False):
+        _render_retention_settings()
 
     st.markdown("---")
 

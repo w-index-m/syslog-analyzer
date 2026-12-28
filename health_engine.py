@@ -9,6 +9,8 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from db import since
+
 DB_PATH = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
 
 # ─────────────────────────────────────────
@@ -422,9 +424,9 @@ def get_health_trend(source_ip: str, hours: int = 6) -> list:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("""
             SELECT recorded_at, health_score, status FROM health_scores
-            WHERE source_ip=? AND recorded_at >= datetime('now', ? || ' hours')
+            WHERE source_ip=? AND recorded_at >= ?
             ORDER BY recorded_at ASC
-        """, (source_ip, f"-{hours}")).fetchall()
+        """, (source_ip, since(hours))).fetchall()
         return [dict(r) for r in rows]
 
 

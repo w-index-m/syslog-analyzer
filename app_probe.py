@@ -19,6 +19,8 @@ import threading
 
 import requests
 import urllib3
+
+from db import since
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 DB_PATH = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
@@ -359,9 +361,9 @@ def get_probe_history(target_id: int, hours: int = 24) -> list[dict]:
         rows = conn.execute("""
             SELECT measured_at, rtt_ms, success, status_code, error_msg
             FROM probe_results
-            WHERE target_id=? AND measured_at >= datetime('now', ? || ' hours')
+            WHERE target_id=? AND measured_at >= ?
             ORDER BY measured_at
-        """, (target_id, f"-{hours}")).fetchall()
+        """, (target_id, since(hours))).fetchall()
         return [dict(r) for r in rows]
 
 
@@ -385,9 +387,9 @@ def get_probe_summary(hours: int = 24) -> list[dict]:
             FROM probe_targets t
             LEFT JOIN probe_results r
               ON t.id=r.target_id
-              AND r.measured_at >= datetime('now', ? || ' hours')
+              AND r.measured_at >= ?
             GROUP BY t.id ORDER BY t.name
-        """, (f"-{hours}",)).fetchall()
+        """, (since(hours),)).fetchall()
         result = []
         for row in rows:
             d = dict(row)

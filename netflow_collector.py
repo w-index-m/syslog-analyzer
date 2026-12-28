@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import worm_target_ports as _worm_ports
+from db import since
 
 DB_PATH      = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
 NETFLOW_PORT = int(os.environ.get("NETFLOW_PORT", 9995))
@@ -212,8 +213,8 @@ def get_summary(hours: int = 1) -> dict:
                        COUNT(DISTINCT src_ip)   as unique_src,
                        COUNT(DISTINCT exporter_ip) as exporters
                 FROM netflow_flows
-                WHERE received_at >= datetime('now', ? || ' hours')
-            """, (f"-{hours}",)).fetchone()
+                WHERE received_at >= ?
+            """, (since(hours),)).fetchone()
             return {"total_flows": row[0], "total_bytes": row[1],
                     "total_packets": row[2], "unique_src": row[3], "exporters": row[4]}
     except Exception:
@@ -230,9 +231,9 @@ def get_top_talkers(hours: int = 1, limit: int = 20) -> list[dict]:
                    SUM(packets) as total_packets,
                    COUNT(*)     as flows
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
             GROUP BY src_ip ORDER BY total_bytes DESC LIMIT ?
-        """, (f"-{hours}", limit)).fetchall()
+        """, (since(hours), limit)).fetchall()
         return [dict(r) for r in rows]
 
 
@@ -246,9 +247,9 @@ def get_protocol_stats(hours: int = 1) -> list[dict]:
                    SUM(packets) as total_packets,
                    COUNT(*)     as flows
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
             GROUP BY protocol ORDER BY total_bytes DESC
-        """, (f"-{hours}",)).fetchall()
+        """, (since(hours),)).fetchall()
         result = []
         for r in rows:
             d = dict(r)
@@ -267,10 +268,10 @@ def get_port_stats(hours: int = 1, limit: int = 15) -> list[dict]:
                    SUM(packets) as total_packets,
                    COUNT(*)     as flows
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
               AND protocol IN (6, 17)
             GROUP BY dst_port ORDER BY total_bytes DESC LIMIT ?
-        """, (f"-{hours}", limit)).fetchall()
+        """, (since(hours), limit)).fetchall()
         result = []
         for r in rows:
             d = dict(r)
@@ -285,13 +286,13 @@ def get_traffic_timeline(hours: int = 1) -> list[dict]:
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(f"""
-            SELECT strftime('{fmt}', received_at, 'localtime') as ts,
+            SELECT strftime('{fmt}', received_at) as ts,
                    SUM(bytes) as total_bytes,
                    COUNT(*)   as flows
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
             GROUP BY ts ORDER BY ts
-        """, (f"-{hours}",)).fetchall()
+        """, (since(hours),)).fetchall()
         return [dict(r) for r in rows]
 
 
@@ -303,9 +304,9 @@ def get_recent_flows(hours: int = 1, limit: int = 500) -> list[dict]:
             SELECT received_at, exporter_ip, src_ip, dst_ip,
                    src_port, dst_port, protocol, packets, bytes
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
             ORDER BY received_at DESC LIMIT ?
-        """, (f"-{hours}", limit)).fetchall()
+        """, (since(hours), limit)).fetchall()
         result = []
         for r in rows:
             d = dict(r)
@@ -331,10 +332,10 @@ def get_ddos_alerts(hours: int = 1) -> list[dict]:
             SELECT src_ip, SUM(bytes) AS tb, SUM(packets) AS tp,
                    COUNT(*) AS flows, COUNT(DISTINCT dst_ip) AS uniq_dst
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
             GROUP BY src_ip HAVING tb > 100000000
             ORDER BY tb DESC LIMIT 20
-        """, (f"-{hours}",)).fetchall():
+        """, (since(hours),)).fetchall():
             alerts.append({
                 "type": "volumetric",
                 "severity": "high" if r["tb"] > 500_000_000 else "medium",
@@ -348,10 +349,10 @@ def get_ddos_alerts(hours: int = 1) -> list[dict]:
             SELECT src_ip, COUNT(DISTINCT dst_port) AS dp,
                    COUNT(DISTINCT dst_ip) AS di, COUNT(*) AS flows
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours') AND protocol IN (6,17)
+            WHERE received_at >= ? AND protocol IN (6,17)
             GROUP BY src_ip HAVING dp > 50
             ORDER BY dp DESC LIMIT 20
-        """, (f"-{hours}",)).fetchall():
+        """, (since(hours),)).fetchall():
             alerts.append({
                 "type": "port_scan",
                 "severity": "high" if r["dp"] > 200 else "medium",
@@ -364,13 +365,13 @@ def get_ddos_alerts(hours: int = 1) -> list[dict]:
         for r in conn.execute("""
             SELECT src_ip, COUNT(*) AS syn_flows, SUM(packets) AS tp
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
               AND protocol = 6
               AND (tcp_flags & 2) = 2
               AND (tcp_flags & 16) = 0
             GROUP BY src_ip HAVING syn_flows > 100
             ORDER BY syn_flows DESC LIMIT 20
-        """, (f"-{hours}",)).fetchall():
+        """, (since(hours),)).fetchall():
             alerts.append({
                 "type": "syn_flood",
                 "severity": "high" if r["syn_flows"] > 500 else "medium",
@@ -383,10 +384,10 @@ def get_ddos_alerts(hours: int = 1) -> list[dict]:
         for r in conn.execute("""
             SELECT src_ip, SUM(packets) AS tp, COUNT(*) AS flows
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours') AND protocol = 1
+            WHERE received_at >= ? AND protocol = 1
             GROUP BY src_ip HAVING tp > 10000
             ORDER BY tp DESC LIMIT 10
-        """, (f"-{hours}",)).fetchall():
+        """, (since(hours),)).fetchall():
             alerts.append({
                 "type": "icmp_flood",
                 "severity": "medium",
@@ -413,10 +414,10 @@ def get_lateral_movement_alerts(hours: float = 1, threshold: int = 10) -> list[d
         rows = conn.execute("""
             SELECT src_ip, dst_port, COUNT(DISTINCT dst_ip) AS n_dsts, COUNT(*) AS flows
             FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' hours')
+            WHERE received_at >= ?
             GROUP BY src_ip, dst_port HAVING n_dsts >= ?
             ORDER BY n_dsts DESC
-        """, (f"-{hours}", threshold)).fetchall()
+        """, (since(hours), threshold)).fetchall()
         for r in rows:
             is_worm_port = r["dst_port"] in _worm_ports.WORM_TARGET_PORTS
             port_name = _worm_ports.WORM_TARGET_PORTS.get(r["dst_port"], "")
@@ -449,9 +450,9 @@ def get_source_breakdown(hours: int = 1) -> dict:
                 SELECT COALESCE(source, 'netflow5') as source,
                        COUNT(*) as flows, COALESCE(SUM(bytes),0) as total_bytes
                 FROM netflow_flows
-                WHERE received_at >= datetime('now', ? || ' hours')
+                WHERE received_at >= ?
                 GROUP BY source
-            """, (f"-{hours}",)).fetchall()
+            """, (since(hours),)).fetchall()
             return {r["source"]: {"flows": r["flows"], "total_bytes": r["total_bytes"]} for r in rows}
     except Exception:
         return {}
@@ -469,9 +470,9 @@ def get_top_flow_pairs(hours: int = 1, limit: int = 15) -> list[dict]:
                        SUM(packets) as total_packets,
                        COUNT(*)     as flows
                 FROM netflow_flows
-                WHERE received_at >= datetime('now', ? || ' hours')
+                WHERE received_at >= ?
                 GROUP BY src_ip, dst_ip ORDER BY total_bytes DESC LIMIT ?
-            """, (f"-{hours}", limit)).fetchall()
+            """, (since(hours), limit)).fetchall()
             return [dict(r) for r in rows]
     except Exception:
         return []
@@ -589,13 +590,14 @@ def get_bandwidth_history(days: int = 7) -> list[dict]:
     _init_tables()
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
-        rows = conn.execute("""
-            SELECT strftime('%Y-%m-%d %H:00', received_at, 'localtime') AS hour,
-                   SUM(bytes)   AS total_bytes,
-                   SUM(packets) AS total_packets,
-                   COUNT(*)     AS flows
-            FROM netflow_flows
-            WHERE received_at >= datetime('now', ? || ' days')
-            GROUP BY hour ORDER BY hour
-        """, (f"-{days}",)).fetchall()
+        # 保存期間を過ぎて消したフローは、1 時間ごとの合計（retention.py が残す）で補う
+        kept = conn.execute("SELECT 1 FROM sqlite_master WHERE name='netflow_hourly'").fetchone()
+        rows = conn.execute(f"""
+            SELECT hour, SUM(b) AS total_bytes, SUM(p) AS total_packets, SUM(f) AS flows FROM (
+                SELECT strftime('%Y-%m-%d %H:00', received_at) AS hour,
+                       SUM(bytes) AS b, SUM(packets) AS p, COUNT(*) AS f
+                FROM netflow_flows WHERE received_at >= ? GROUP BY 1
+                {"UNION ALL SELECT * FROM netflow_hourly WHERE hour >= ?" if kept else ""}
+            ) GROUP BY hour ORDER BY hour
+        """, (since(days * 24),) + ((since(days * 24, "%Y-%m-%d %H:00"),) if kept else ())).fetchall()
         return [dict(r) for r in rows]

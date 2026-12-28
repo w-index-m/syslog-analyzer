@@ -28,6 +28,7 @@ from pathlib import Path
 import dpkt
 
 import netflow_collector as _nfc
+from db import since
 
 DB_PATH     = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
 SFLOW_PORT  = int(os.environ.get("SFLOW_PORT", 6343))
@@ -337,9 +338,9 @@ def get_interface_issues(hours: int = 1, discard_threshold_pct: float = 0.1) -> 
                        MAX(if_speed) as if_speed,
                        COUNT(*) as samples
                 FROM sflow_counters
-                WHERE received_at >= datetime('now', ? || ' hours')
+                WHERE received_at >= ?
                 GROUP BY agent_ip, if_index HAVING samples >= 2
-            """, (f"-{hours}",)).fetchall()
+            """, (since(hours),)).fetchall()
             for r in rows:
                 for direction, pkts, disc in (("入力", r["d_in_pkts"], r["d_in_disc"]),
                                               ("出力", r["d_out_pkts"], r["d_out_disc"])):

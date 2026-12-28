@@ -32,6 +32,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import geoip
+from db import since
 
 DB_PATH = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
 
@@ -57,6 +58,9 @@ def _classify_event(event_name: str) -> str:
     return "other"
 
 
+_migrated: set = set()
+
+
 def _init_tables():
     with sqlite3.connect(DB_PATH, check_same_thread=False) as conn:
         conn.execute("""
@@ -77,6 +81,12 @@ def _init_tables():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cae_time ON cloud_audit_events(event_time)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cae_identity ON cloud_audit_events(identity)")
+        if str(DB_PATH) not in _migrated:       # 以前の版が UTC のまま保存した行を直す
+            old = conn.execute("SELECT id, event_time FROM cloud_audit_events WHERE event_time LIKE '%Z' "
+                               "OR event_time LIKE '%+__:__' OR event_time LIKE '%T%-__:__'").fetchall()
+            conn.executemany("UPDATE cloud_audit_events SET event_time=? WHERE id=?",
+                             [(_local_time(t), i) for i, t in old])
+            _migrated.add(str(DB_PATH))
         conn.commit()
 
 
@@ -106,6 +116,15 @@ def _resource_of(record: dict) -> str:
         if isinstance(r0, dict) and r0.get("ARN"):
             return r0["ARN"]
     return ""
+
+
+def _local_time(text: str) -> str:
+    """CloudTrail などの UTC の時刻を、ほかの表と同じ現地時間の文字列にそろえる。"""
+    try:
+        t = datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    return (t.astimezone().replace(tzinfo=None) if t.tzinfo else t).isoformat()
 
 
 def _normalize_one(record: dict) -> dict | None:
@@ -172,6 +191,7 @@ def parse_audit_log(text: str) -> list[dict]:
     for rec in raw_records:
         norm = _normalize_one(rec)
         if norm:
+            norm["event_time"] = _local_time(norm["event_time"])
             norm["event_class"] = _classify_event(norm["event_name"])
             norm["country"] = geoip.lookup_country(norm["source_ip"]) or "" if norm["source_ip"] else ""
             out.append(norm)
@@ -206,8 +226,8 @@ def get_summary(hours: float = 24) -> dict:
     with sqlite3.connect(DB_PATH) as conn:
         row = conn.execute("""
             SELECT COUNT(*), COUNT(DISTINCT identity), COUNT(DISTINCT region)
-            FROM cloud_audit_events WHERE event_time >= datetime('now', ? || ' hours')
-        """, (f"-{hours}",)).fetchone()
+            FROM cloud_audit_events WHERE event_time >= ?
+        """, (since(hours),)).fetchone()
         return {"total_events": row[0], "unique_identities": row[1], "unique_regions": row[2]}
 
 
@@ -217,9 +237,9 @@ def get_recent_events(hours: float = 24, limit: int = 500) -> list[dict]:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("""
             SELECT * FROM cloud_audit_events
-            WHERE event_time >= datetime('now', ? || ' hours')
+            WHERE event_time >= ?
             ORDER BY event_time DESC LIMIT ?
-        """, (f"-{hours}", limit)).fetchall()
+        """, (since(hours), limit)).fetchall()
         return [dict(r) for r in rows]
 
 
@@ -233,10 +253,10 @@ def get_cross_region_alerts(hours: float = 24, threshold: int = 3) -> list[dict]
             SELECT identity, COUNT(DISTINCT region) as n_regions,
                    GROUP_CONCAT(DISTINCT region) as regions, COUNT(*) as events
             FROM cloud_audit_events
-            WHERE event_time >= datetime('now', ? || ' hours') AND region != ''
+            WHERE event_time >= ? AND region != ''
             GROUP BY identity HAVING n_regions >= ?
             ORDER BY n_regions DESC
-        """, (f"-{hours}", threshold)).fetchall()
+        """, (since(hours), threshold)).fetchall()
         for r in rows:
             alerts.append({
                 "identity": r["identity"], "n_regions": r["n_regions"],
@@ -257,10 +277,10 @@ def get_mass_download_alerts(hours: float = 24, threshold: int = 50) -> list[dic
         rows = conn.execute("""
             SELECT identity, COUNT(DISTINCT resource_name) as n_objs, COUNT(*) as events
             FROM cloud_audit_events
-            WHERE event_time >= datetime('now', ? || ' hours') AND event_class = 'download'
+            WHERE event_time >= ? AND event_class = 'download'
             GROUP BY identity HAVING n_objs >= ?
             ORDER BY n_objs DESC
-        """, (f"-{hours}", threshold)).fetchall()
+        """, (since(hours), threshold)).fetchall()
         for r in rows:
             alerts.append({
                 "identity": r["identity"], "n_objects": r["n_objs"], "events": r["events"],
@@ -279,10 +299,10 @@ def get_snapshot_export_alerts(hours: float = 24, threshold: int = 5) -> list[di
         rows = conn.execute("""
             SELECT identity, COUNT(*) as n
             FROM cloud_audit_events
-            WHERE event_time >= datetime('now', ? || ' hours') AND event_class = 'snapshot_export'
+            WHERE event_time >= ? AND event_class = 'snapshot_export'
             GROUP BY identity HAVING n >= ?
             ORDER BY n DESC
-        """, (f"-{hours}", threshold)).fetchall()
+        """, (since(hours), threshold)).fetchall()
         for r in rows:
             alerts.append({
                 "identity": r["identity"], "count": r["n"],
@@ -304,14 +324,14 @@ def get_impossible_travel_alerts(hours: float = 24, max_minutes: int = 60) -> li
         conn.row_factory = sqlite3.Row
         identities = [r["identity"] for r in conn.execute("""
             SELECT DISTINCT identity FROM cloud_audit_events
-            WHERE event_time >= datetime('now', ? || ' hours')
-        """, (f"-{hours}",)).fetchall()]
+            WHERE event_time >= ?
+        """, (since(hours),)).fetchall()]
         for identity in identities:
             rows = conn.execute("""
                 SELECT event_time, source_ip, country FROM cloud_audit_events
-                WHERE identity = ? AND event_time >= datetime('now', ? || ' hours')
+                WHERE identity = ? AND event_time >= ?
                 ORDER BY event_time ASC
-            """, (identity, f"-{hours}")).fetchall()
+            """, (identity, since(hours))).fetchall()
             for i in range(1, len(rows)):
                 prev, cur = rows[i - 1], rows[i]
                 # 追跡対象国(CN/HK/KP/MO)への出入りが無ければスキップ。
@@ -348,9 +368,9 @@ def get_impossible_travel_alerts(hours: float = 24, max_minutes: int = 60) -> li
             SELECT identity, COUNT(DISTINCT source_ip) as n_ips,
                    GROUP_CONCAT(DISTINCT source_ip) as ips
             FROM cloud_audit_events
-            WHERE event_time >= datetime('now', ? || ' hours') AND source_ip != ''
+            WHERE event_time >= ? AND source_ip != ''
             GROUP BY identity HAVING n_ips >= 3
-        """, (f"-{hours}",)).fetchall()
+        """, (since(hours),)).fetchall()
         for r in rows:
             alerts.append({
                 "identity": r["identity"], "from_country": "", "to_country": "",

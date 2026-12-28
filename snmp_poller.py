@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 import notifier
+from db import since
 
 DB_PATH = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
 
@@ -877,9 +878,9 @@ def get_alert_metrics() -> list[dict]:
         return [dict(r) for r in conn.execute("""
             SELECT * FROM snmp_metrics
             WHERE alert_level != 'none'
-            AND recorded_at >= datetime('now', '-10 minutes')
+            AND recorded_at >= ?
             ORDER BY recorded_at DESC
-        """).fetchall()]
+        """, (since(10 / 60),)).fetchall()]
 
 
 def get_icmp_redirect_latest() -> list[dict]:
@@ -931,9 +932,9 @@ def get_icmp_redirect_trend(ip: str, hours: int = 1) -> list[dict]:
             FROM snmp_metrics
             WHERE source_ip=?
             AND oid_name IN ('icmpInRedirects','icmpOutRedirects')
-            AND recorded_at >= datetime('now', ? || ' hours')
+            AND recorded_at >= ?
             ORDER BY recorded_at ASC
-        """, (ip, f"-{hours}")).fetchall()]
+        """, (ip, since(hours))).fetchall()]
 
 
 def get_metric_trend(ip: str, oid_name: str, hours: int = 1) -> list[dict]:
@@ -944,9 +945,9 @@ def get_metric_trend(ip: str, oid_name: str, hours: int = 1) -> list[dict]:
         return [dict(r) for r in conn.execute("""
             SELECT recorded_at, value, alert_level FROM snmp_metrics
             WHERE source_ip=? AND oid_name=?
-            AND recorded_at >= datetime('now', ? || ' hours')
+            AND recorded_at >= ?
             ORDER BY recorded_at ASC
-        """, (ip, oid_name, f"-{hours}")).fetchall()]
+        """, (ip, oid_name, since(hours))).fetchall()]
 
 
 # 累積カウンタ oid_name -> (差分の倍率, 換算スケール, 表示単位)

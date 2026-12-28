@@ -20,6 +20,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from db import since
+
 DB_PATH = Path(os.environ.get("DB_PATH", str(Path(__file__).parent / "syslog.db")))
 
 _lock = threading.Lock()
@@ -85,9 +87,9 @@ def get_recent_calls(hours: float = 1) -> list[dict]:
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("""
-            SELECT * FROM ai_calls WHERE ts >= datetime('now', ? || ' hours')
+            SELECT * FROM ai_calls WHERE ts >= ?
             ORDER BY ts DESC
-        """, (f"-{hours}",)).fetchall()
+        """, (since(hours),)).fetchall()
         return [dict(r) for r in rows]
 
 
