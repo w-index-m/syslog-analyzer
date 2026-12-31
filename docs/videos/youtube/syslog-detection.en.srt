@@ -1,0 +1,167 @@
+1
+00:00:00,500 --> 00:00:05,295
+Network devices and servers write down what happens in short records called syslog.
+
+2
+00:00:05,645 --> 00:00:08,411
+In this video, we look at how to find signs
+
+3
+00:00:08,411 --> 00:00:11,241
+of an attack in those records, step by step.
+
+4
+00:00:11,591 --> 00:00:14,598
+All the logs you see were made for this explanation.
+
+5
+00:00:15,998 --> 00:00:21,130
+We start with an easy one. The same address fails to log in twelve times in a row.
+
+6
+00:00:21,480 --> 00:00:24,444
+A single line could just be a typing mistake.
+
+7
+00:00:24,444 --> 00:00:27,145
+A long series suggests password guessing.
+
+8
+00:00:27,495 --> 00:00:31,176
+This tool raises an alert at five failures within an hour.
+
+9
+00:00:32,576 --> 00:00:36,256
+But what if sixty different addresses each fail only once?
+
+10
+00:00:36,606 --> 00:00:41,122
+Counted by attacker, each one has a single failure, so there is no alert.
+
+11
+00:00:41,472 --> 00:00:45,977
+Counted by target, sixty different sources are failing on the same server.
+
+12
+00:00:46,327 --> 00:00:50,170
+The logs are the same. Counting them differently changes what you see.
+
+13
+00:00:50,520 --> 00:00:54,592
+The reverse also happens. One address tries sixty machines,
+
+14
+00:00:54,592 --> 00:00:59,216
+once each. For that, count how many machines each source has tried.
+
+15
+00:01:00,616 --> 00:01:03,599
+Next, look for a success after the failures.
+
+16
+00:01:03,949 --> 00:01:07,323
+This address failed six times, and then it logged in.
+
+17
+00:01:07,323 --> 00:01:11,078
+The password may have been guessed, so check it right away.
+
+18
+00:01:11,428 --> 00:01:14,001
+An employee who makes two typing mistakes
+
+19
+00:01:14,001 --> 00:01:16,699
+and then logs in does not trigger an alert.
+
+20
+00:01:18,099 --> 00:01:21,524
+In firewall logs, the order of events is the clue.
+
+21
+00:01:21,874 --> 00:01:26,111
+The firewall detects an attack from outside, but it does not block it.
+
+22
+00:01:26,461 --> 00:01:31,396
+Two minutes later, the targeted server opens a connection back to the attacker.
+
+23
+00:01:31,746 --> 00:01:35,325
+On its own, that record is ordinary, permitted traffic.
+
+24
+00:01:35,325 --> 00:01:39,164
+Only together with the earlier line does it look dangerous.
+
+25
+00:01:39,514 --> 00:01:44,774
+We checked this with logs in both the FortiGate and Palo Alto formats.
+
+26
+00:01:46,174 --> 00:01:49,053
+Some logs can't be found by keyword at all.
+
+27
+00:01:49,403 --> 00:01:52,570
+So the tool groups similar logs into patterns,
+
+28
+00:01:52,570 --> 00:01:56,357
+and reports only a pattern that is new for that device.
+
+29
+00:01:56,707 --> 00:02:01,540
+In this example, the same scheduled job is logged again and again.
+
+30
+00:02:01,540 --> 00:02:03,882
+Then an unfamiliar line appears.
+
+31
+00:02:04,232 --> 00:02:07,593
+It is a new user with the same rights as the administrator.
+
+32
+00:02:07,593 --> 00:02:10,270
+The log itself was marked as plain information.
+
+33
+00:02:11,670 --> 00:02:14,073
+There are limits to what syslog can tell you.
+
+34
+00:02:14,423 --> 00:02:18,835
+It does not show the contents of the traffic, or anything the device did not record.
+
+35
+00:02:19,185 --> 00:02:21,882
+An intruder may also delete the records.
+
+36
+00:02:21,882 --> 00:02:25,524
+It is safer to send logs to another server right away.
+
+37
+00:02:26,924 --> 00:02:28,937
+The point is not to read every line.
+
+38
+00:02:28,937 --> 00:02:32,125
+It is to count them, put them in order, and connect them.
+
+39
+00:02:32,475 --> 00:02:37,212
+None of these checks use AI. You can ask AI for an explanation when you want one.
+
+40
+00:02:37,562 --> 00:02:40,882
+There will be false alarms, and there will be misses.
+
+41
+00:02:40,882 --> 00:02:43,262
+Always confirm with the original logs.
+
+42
+00:02:43,612 --> 00:02:44,959
+Thank you for watching.

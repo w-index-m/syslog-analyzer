@@ -1,5 +1,5 @@
 """
-解説動画を作る（オフライン）。  python3 build.py ja | en | explainer-en | short-<名前>.<ja か en>
+解説動画を作る（オフライン）。  python3 build.py ja | en | explainer-en | syslog-ja | syslog-en | short-<名前>.<ja か en>
 
   1. ナレーションを 1 文ずつ Piper で合成し、文の開始・終了時刻を記録する
   2. シーンの HTML を Playwright で 1 フレームずつ撮る（録画ではないので画質が崩れない）
@@ -24,6 +24,8 @@ TARGETS = {
     "en": (BASE / "scenes_data_en.py", "en_US-ljspeech-high", "pcap-analysis-deep-dive.en", 0.35, 1.0),
     "explainer-en": (BASE.parent / "en-build" / "scenes_data.py", "en_US-ljspeech-high",
                      "pcap-analysis-explainer.en", 0.35, 1.0),
+    "syslog-ja": (BASE / "scenes_syslog_ja.py", "ja_JP-kokoro-medium", "syslog-detection.ja", 0.35, 1.0),
+    "syslog-en": (BASE / "scenes_syslog_en.py", "en_US-ljspeech-high", "syslog-detection.en", 0.35, 1.0),
 }
 LEAD_IN, TAIL, FPS, JOBS = 0.5, 0.9, 30, 3
 SHORTS = BASE.parent / "shorts"
@@ -137,7 +139,7 @@ def main(target):
         gap, scale, lead, tail, size = 0.25, 1.0, 0.25, 0.45, (1080, 1920)
     else:
         scenes_py, voice, name, gap, scale = TARGETS[target]
-        data, lang = load(scenes_py), "ja" if target == "ja" else "en"
+        data, lang = load(scenes_py), "ja" if target.endswith("ja") else "en"
         lead, tail, size = LEAD_IN, TAIL, (1920, 1080)
     work, out = BASE / f"work_{target}", BASE / "out"
     work.mkdir(exist_ok=True); out.mkdir(exist_ok=True)

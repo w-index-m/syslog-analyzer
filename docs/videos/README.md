@@ -54,6 +54,27 @@ python3 docs/videos/story_pcap.py story.pcap
 
 ---
 
+## syslogから攻撃を見つける
+
+[syslog-detection.ja.mp4](syslog-detection.ja.mp4) … 3分1秒・1920×1080 / [原稿](syslog-detection.ja-script.md)
+**英語版:** [syslog-detection.en.mp4](syslog-detection.en.mp4) … 2分46秒 / [原稿](syslog-detection.en-script.md)
+
+1. 同じ相手から続けて失敗（1時間に5回以上）
+2. 60個のIPから1回ずつ失敗（狙われた側で数える）。1つの相手が60台を試す場合は、試した機器の数で見つける
+3. 失敗のあとの成功（突破された疑い）
+4. ファイアウォールの2つの記録をつなげる（攻撃の検知後に、狙われたサーバーから攻撃元へ接続）
+5. その機器で初めて出た型のログ
+6. syslogでは分からないこと
+
+画面のログは合成したものです。同じ場面のログを実際の判定に通した結果は、次のコマンドで確かめられます。
+FortiGate と Palo Alto は形式をまねたログでの確認で、実機のログではまだ試していません。
+
+```bash
+python3 docs/videos/deep-dive-build/syslog_story.py
+```
+
+---
+
 ## ショート動画（縦型 1080×1920・20〜40秒）
 
 | 内容 | 日本語 | 英語 |
@@ -79,9 +100,10 @@ python3 docs/videos/story_pcap.py story.pcap
 
 - [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) (2 min 13 s): how a capture becomes findings and per-host risk scores. [Script](pcap-analysis-explainer.en-script.md)
 - [pcap-analysis-deep-dive.en.mp4](pcap-analysis-deep-dive.en.mp4) (3 min 46 s): how each detection decides, for viewers with some networking or security background. [Script](pcap-analysis-deep-dive.en-script.md)
+- [syslog-detection.en.mp4](syslog-detection.en.mp4) (2 min 46 s): finding attacks in syslog by counting, ordering and connecting log lines. [Script](syslog-detection.en-script.md) / [Japanese](syslog-detection.ja.mp4)
 - [pcap-analysis-explainer.mp4](pcap-analysis-explainer.mp4) and [pcap-analysis-deep-dive.ja.mp4](pcap-analysis-deep-dive.ja.mp4) are the Japanese versions (the first is narrated by VOICEVOX:冥鳴ひまり).
 
 - [shorts/](shorts/): four vertical shorts (20 to 40 seconds each) in English and Japanese, with captions on screen.
 
-All traffic on screen is synthetic. `docs/videos/story_pcap.py` rebuilds the capture behind the explainers and prints what `analyze_pcap()` returns for it.
+All traffic and logs on screen are synthetic. `docs/videos/story_pcap.py` rebuilds the capture behind the explainers and prints what `analyze_pcap()` returns for it.
 Upload text, subtitles and thumbnails are in [youtube/](youtube/). Build steps and the licences of the voices and font are in [deep-dive-build/README.md](deep-dive-build/README.md).

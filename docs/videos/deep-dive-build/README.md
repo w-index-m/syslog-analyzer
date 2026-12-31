@@ -1,12 +1,13 @@
 # 解説動画の作り方 / Video build pipeline
 
-次の3本と、縦型のショート8本を作ります。どれもオフラインで動きます（音声モデルとフォントは最初に1回だけ取得）。
+次の5本と、縦型のショート8本を作ります。どれもオフラインで動きます（音声モデルとフォントは最初に1回だけ取得）。
 
 | 対象 | 台本 | 出力 |
 |---|---|---|
 | `ja` | `scenes_data_ja.py` | `pcap-analysis-deep-dive.ja` |
 | `en` | `scenes_data_en.py` | `pcap-analysis-deep-dive.en` |
 | `explainer-en` | `../en-build/scenes_data.py` | `pcap-analysis-explainer.en` |
+| `syslog-ja` / `syslog-en` | `scenes_syslog_ja.py` / `scenes_syslog_en.py` | `syslog-detection.ja` / `syslog-detection.en` |
 | `short-<名前>.<ja か en>` | `../shorts/scenes.py` | `short-<名前>.<ja か en>`（名前は scan / split / timing / llm） |
 
 日本語の紹介動画 `pcap-analysis-explainer.mp4` は制作元が残っていないため、ここでは作り直せません。
@@ -29,7 +30,7 @@ npm pack @fontsource-variable/noto-sans-jp && tar xzf fontsource-variable-noto-s
 ## 作る
 
 ```bash
-python3 build.py ja             # en / explainer-en も同じ
+python3 build.py ja             # en / explainer-en / syslog-ja / syslog-en も同じ
 cp out/*.mp4 .. && cp out/*.srt ../youtube/
 python3 ../youtube/make_text.py # 投稿文と原稿を作り直す
 node ../youtube/thumbs.js       # サムネイル

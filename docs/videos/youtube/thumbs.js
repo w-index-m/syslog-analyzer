@@ -1,4 +1,4 @@
-// サムネイル（1280×720）を作る:  node thumbs.js
+// サムネイル（1280×720）を作る:  node thumbs.js [名前の先頭]
 const { chromium } = require(process.env.PLAYWRIGHT || '/opt/node-tools/node_modules/playwright');
 const row = (cells) => `<div class="row">${cells.map(([t, c]) => `<span class="${c || ''}">${t}</span>`).join('')}</div>`;
 const scan = ['21', '22', '23', '25', '53', '80', '443', '3389'].map(p => [p, 'hit']);
@@ -7,11 +7,14 @@ const T = {
   'pcap-analysis-deep-dive.ja': ['ja', '攻撃は<br><b>動きで見つける</b>', row(scan), 'パケット解析の判定を1つずつ解説'],
   'pcap-analysis-explainer.en': ['en', 'What does a<br><b>pcap reveal?</b>', row([['Scan', 'hit'], ['C2', 'hit'], ['DNS', 'hit'], ['TLS', 'hit'], ['80 pts', 'crit']]), 'Packet analysis in 2 minutes'],
   'pcap-analysis-deep-dive.en': ['en', 'Attacks show<br><b>in behavior</b>', row(scan), 'How each detection decides'],
+  'syslog-detection.ja': ['ja', 'ログイン失敗<br><b>1回ずつ×60</b>', row([['失敗1回', 'hit'], ['失敗1回', 'hit'], ['失敗1回', 'hit'], ['気づける？', 'crit']]), 'syslogから攻撃を見つける'],
+  'syslog-detection.en': ['en', '60 failed logins<br><b>60 different IPs</b>', row([['1 failure', 'hit'], ['1 failure', 'hit'], ['1 failure', 'hit'], ['No alert?', 'crit']]), 'Finding attacks in syslog'],
 };
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
   for (const [name, [lang, head, art, sub]] of Object.entries(T)) {
+    if (process.argv[2] && !name.startsWith(process.argv[2])) continue;
     const html = `<!doctype html><html lang="${lang}"><meta charset="utf-8">
 <link rel="stylesheet" href="../deep-dive-build/fonts/noto-sans-jp/index.css"><style>
 body{margin:0;width:1280px;height:720px;box-sizing:border-box;padding:60px 70px 0;background:radial-gradient(circle at 80% 15%,#143238,#0b1114 60%);color:#fff;font-family:'Noto Sans JP Variable';font-feature-settings:'palt'}

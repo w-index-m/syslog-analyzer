@@ -108,6 +108,48 @@ Narration: Piper text-to-speech, voice en_US-ljspeech-high
 
 #PacketAnalysis #NetworkSecurity #BlueTeam""",
          tags="packet analysis,pcap,network security,port scan,lateral movement,honeypot,deception technology,suricata,snort,mitre att&ck,ctf,network forensics,blue team"),
+    dict(file="syslog-detection.ja.mp4", base="syslog-detection.ja", lang="日本語", target="syslog-ja",
+         title="syslogから攻撃を見つける｜60個のIPから1回ずつ失敗、気づけますか？",
+         body=f"""60個のIPアドレスから、1回ずつのログイン失敗。攻撃元ごとに数えると、警告は出ません。
+ログを「数えて、並べて、つなげる」と何が見えるのかを、短い例で順番に見ていきます。
+サーバーやファイアウォールのログを見る機会がある方向けです。
+
+{{chapters}}
+
+▼ 動画で使ったツール（Syslog AIアナライザー / NetScore AI）
+{REPO}
+
+▼ 補足
+・画面のログは、説明用に作ったものです。FortiGateとPalo Altoも形式をまねた合成ログで、実機のログではまだ確かめていません。
+・動画の警告は、総当たりが1時間に5回以上、分散した攻撃が1時間に10個以上の攻撃元、多くの機器を試す攻撃が1時間に5台以上で出ます。
+・検知は経験則です。誤検知や見逃しがあるので、最後は元のログで確認してください。
+・FortiGateはFortinet、Palo AltoはPalo Alto Networksの製品です。この動画は両社とは関係ありません。
+
+ナレーション: Piper（音声合成）/ 音声モデル ja_JP-kokoro-medium
+
+#syslog #ログ分析 #ネットワークセキュリティ""",
+         tags="syslog,ログ分析,ログ監視,ブルートフォース,パスワードスプレー,不正アクセス,FortiGate,Palo Alto,ファイアウォール,SIEM,SOC,ネットワークセキュリティ,ブルーチーム"),
+    dict(file="syslog-detection.en.mp4", base="syslog-detection.en", lang="英語", target="syslog-en",
+         title="Finding Attacks in Syslog: 60 IPs, One Failed Login Each. Would You Notice?",
+         body=f"""Sixty addresses each fail to log in once. Count by attacker, and there is no alert.
+This video shows what appears when you count log lines differently, put them in order and connect them.
+It is for anyone who looks at server or firewall logs.
+
+{{chapters}}
+
+The tool in this video (Syslog AI Analyzer / NetScore AI, public repository, Japanese user interface):
+{REPO}
+
+Notes
+- All logs on screen are synthetic. The FortiGate and Palo Alto examples imitate those formats. We have not tested with logs from real devices yet.
+- Alert levels in the video, within one hour: 5 failures from one address on one machine, 10 sources on one machine, or 5 machines tried by one source.
+- Detection uses rules of thumb. Expect some false alarms and misses, and check the original logs.
+- FortiGate is a product of Fortinet, and Palo Alto firewalls are products of Palo Alto Networks. This video is not affiliated with either company.
+
+Narration: Piper text-to-speech, voice en_US-ljspeech-high
+
+#Syslog #LogAnalysis #NetworkSecurity""",
+         tags="syslog,log analysis,log monitoring,brute force,password spraying,fortigate,palo alto,firewall logs,siem,soc,intrusion detection,network security,blue team"),
 ]
 
 # ショート: (名前, 言語, タイトル, 説明文, タグ, 関連動画)
@@ -147,7 +189,7 @@ HEAD = """# YouTube 投稿用の文章
 
 `make_text.py` で作ったファイルです。直すときは `make_text.py` を直してください。
 
-## 4本に共通の設定
+## 横型の動画（6本）に共通の設定
 
 | 項目 | 設定 |
 |---|---|
@@ -229,12 +271,14 @@ def main():
     (HERE / "upload-text.md").write_text("".join(out).rstrip() + "\n", encoding="utf-8")
 
     for target, py, name, head in (
+            ("syslog-ja", BUILD / "scenes_syslog_ja.py", "syslog-detection.ja", "# syslogから攻撃を見つける — ナレーション原稿"),
+            ("syslog-en", BUILD / "scenes_syslog_en.py", "syslog-detection.en", "# Finding attacks in syslog — narration script"),
             ("ja", BUILD / "scenes_data_ja.py", "pcap-analysis-deep-dive.ja", "# パケットキャプチャ解析 深掘り動画 — ナレーション原稿"),
             ("en", BUILD / "scenes_data_en.py", "pcap-analysis-deep-dive.en", "# Packet capture deep dive — narration script"),
             ("explainer-en", VIDEOS / "en-build/scenes_data.py", "pcap-analysis-explainer.en", "# How pcap analysis works — narration script (English)")):
         spec = importlib.util.spec_from_file_location("scenes", py)
         mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-        gen = f"`youtube/make_text.py` が `{py.relative_to(VIDEOS)}` から作ったファイルです。" if target == "ja" \
+        gen = f"`youtube/make_text.py` が `{py.relative_to(VIDEOS)}` から作ったファイルです。" if target.endswith("ja") \
             else f"Generated from `{py.relative_to(VIDEOS)}` by `youtube/make_text.py`."
         text = f"{head}\n\n{gen}\n"
         for (t, title), lines in zip(chapters(target), mod.NARRATIONS):
