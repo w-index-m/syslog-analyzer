@@ -223,7 +223,7 @@ flowchart LR
 | 🦈 tshark 深掘り | Wireshark Expert Info・プロトコル階層 | tshark が入っている環境のみ |
 | 🦈 llmshark | 平文の LLM ストリーミングの TTFT / トークン間遅延 | `pip install llmshark` した環境のみ |
 | 🧪 Suricata / Snort | 同じ pcap を外部 IDS にかけ、組み込みの検知と並べる（3章の⑦） | Suricata か Snort が入っている環境 |
-| 🧩 MCP サーバー | `analyze_pcap` / メールのフィッシング検査 / ATT&CK レイヤー / grep / 会話 / トップトーカーをツールとして公開 | `pip install mcp` |
+| 🧩 MCP サーバー | `analyze_pcap` / メールのフィッシング検査 / ATT&CK レイヤー / grep / 会話 / トップトーカーをツールとして公開 | `pip install "mcp<2"` |
 
 ### ⑦ Suricata / Snort と並べて見る
 

@@ -9,7 +9,7 @@ MCPツールとして公開し、Claude Desktop等のMCPクライアントから
 ファイルを直接指定して解析できるようにする。
 
 セットアップ:
-    pip install mcp
+    pip install "mcp<2"   # 2.x は書き方が変わり、このサーバーは起動しない
     claude mcp add pcap-analyzer -- python3 /path/to/pcap_mcp_server.py
 （またはClaude Desktopのclaude_desktop_config.jsonに mcpServers として登録）
 
@@ -258,10 +258,16 @@ def correlate_pcap_e2e_transactions(captures: dict) -> str:
     """
     複数地点（例: クライアント側・LB側・APサーバー側・DB側）で同時に取得した
     複数のpcapファイルから、同一トランザクションをホップ間でつなぎ合わせ、
-    E2Eでの内訳（どのホップがどれだけ時間を使ったか）を組み立てる。
+    どこで時間がかかっているかを求める。
+
+    結果の読み方: response_ms は各地点で見た応答時間で、外側の値は内側の時間を含む。
+    比べるのは own_ms（1つ内側の地点との差。間のネットワークを含む）。一番内側の地点の
+    own_ms は「その地点より先のすべて」。slowest_hop は own_ms が最大の地点で、
+    1地点でしか見えなかった場合は null。地点が1列に並ぶ構成を前提とし、途中で複数の
+    サービスへ枝分かれする場合は正しく分けられない。
 
     重要な制約: 相関はHTTPリクエストのX-Request-Id/X-Correlation-Id/
-    X-Trace-Id/traceparentヘッダーが各ホップで変わらず転送されている場合
+    X-Trace-Id、またはtraceparentのtrace-idが各ホップで転送されている場合
     にのみ成立する。そうしたヘッダーが無い環境では、トランザクションは
     ホップごとに別々にしか見えず（結果のuntraced_countに計上される）、
     E2Eとしてはつなげられない。

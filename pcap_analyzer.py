@@ -5087,10 +5087,13 @@ def get_conversations(data: bytes) -> list:
 _HTTP_REQUEST_RE = re.compile(rb'^([A-Z]{3,10}) (\S{1,2048}) HTTP/1\.[01]\r?\n')
 _HTTP_STATUS_RE  = re.compile(rb'^HTTP/1\.[01] (\d{3})')
 # アプリ間で伝播されやすい相関ID系ヘッダー（W3C Trace Context の traceparent も含む）。
+# traceparent は「版-trace-id-parent-id-フラグ」で、parent-id は中継のたびに変わるため、
+# 変わらない trace-id の部分だけを取り出す。
 # これが一致すれば、別々のキャプチャ地点（クライアント側・LB側・APサーバー側等）
 # にまたがる同一トランザクションの手がかりになる。
 _HTTP_TRACE_HEADER_RE = re.compile(
-    rb'(?im)^(?:x-request-id|x-correlation-id|x-trace-id|traceparent):[ \t]*([^\r\n]{1,128})')
+    rb'(?im)^(?:(?:x-request-id|x-correlation-id|x-trace-id):[ \t]*([^\r\n]{1,128})'
+    rb'|traceparent:[ \t]*[0-9a-f]{2}-([0-9a-f]{32})-)')
 _HTTP_SLOW_MS = 1000.0
 
 
@@ -5171,7 +5174,7 @@ def get_http_transactions(data: bytes) -> list:
                 "path": m.group(2).decode("latin-1")[:300],
                 "ts": ts,
                 "client": _host_port(src, sport), "server": _host_port(dst, dport),
-                "trace_id": trace_m.group(1).decode("latin-1").strip() if trace_m else None,
+                "trace_id": (trace_m.group(1) or trace_m.group(2)).decode("latin-1").strip() if trace_m else None,
             })
         else:
             m = _HTTP_STATUS_RE.match(payload)
@@ -5193,62 +5196,75 @@ def get_http_transactions(data: bytes) -> list:
     return transactions
 
 
-def correlate_e2e_transactions(captures: dict) -> list:
+def _busy_ms(txns: list) -> tuple[float, float]:
     """
-    複数地点（例: クライアント側・LB側・APサーバー側・DB側）で同時に取得した
-    pcap群から、同一トランザクションをホップ間でつなぎ合わせ、E2Eでの
-    内訳（どのホップがどれだけ時間を使ったか）を組み立てる。
-
-    captures: {ホップ名: pcapバイト列} の辞書。呼び出し側がクライアントに近い順
-              （例: "client", "lb", "app", "db"）で渡すことを想定するが、
-              このツール自身はホップの前後関係を知らないため、相関できた
-              トランザクションの within-hop 時刻の早い順に並べて返す。
-
-    相関の前提（重要・正直な制約）:
-    - 各ホップでTCP接続が終端される構成（クライアント→LB、LB→APサーバー等で
-      別のTCPコネクションになる）では、5タプルはホップをまたいで一致しない。
-      そのためここでの相関は trace_id（X-Request-Id 等のヘッダーがLB/APサーバー
-      間で変わらず転送されている場合）に100%依存する。各ホップのプロキシ/
-      アプリケーションがそうしたヘッダーを生成・伝播していなければ、
-      このツールは別々のトランザクションとしてしか見えず、E2Eとしては
-      つなげられない
-    - trace_id を付けずに相関する分散トレーシング相当の機能はここには無い
-      （後付けできるとすれば、時刻の近さ＋同じmethod/pathという弱いヒューリス
-      ティックのみで、確証は無い）
+    1 地点で見たトランザクションの (応答待ちだった時間, 最初の要求から最後の応答まで) を ms で返す。
+    重なった区間は 1 回だけ数える（並列の呼び出しや、同じ要求を 2 回見た場合のため）。
     """
-    per_hop = {}
-    for hop_name, pcap_bytes in captures.items():
-        per_hop[hop_name] = get_http_transactions(pcap_bytes)
+    spans = []
+    for t in txns:
+        when = datetime.strptime(t["request_ts"], "%Y-%m-%d %H:%M:%S.%f")
+        start = (when - datetime(1970, 1, 1)).total_seconds() * 1000
+        spans.append((start, start + t["latency_ms"]))
+    spans.sort()
+    busy, first, end = 0.0, spans[0][0], spans[0][0]
+    for a, b in spans:
+        busy += max(0.0, b - max(a, end))
+        end = max(end, b)
+    return round(busy, 2), round(end - first, 2)
 
-    by_trace: dict[str, list] = defaultdict(list)
+
+def correlate_e2e_transactions(captures: dict) -> dict:
+    """
+    複数地点（例: クライアント側・LB側・APサーバー側）で同時に取得した pcap 群から、
+    同一トランザクションをつなぎ合わせ、どこで時間がかかっているかを求める。
+
+    captures: {地点の名前: pcapバイト列} の辞書。
+
+    考え方: 外側の地点で見た応答時間には、内側の時間がすべて含まれる。そのため
+    応答時間そのものではなく、1 つ内側の地点との差（own_ms）で比べる。
+      例: client 480ms / lb 450ms / app 440ms → 差は 30 / 10 / 440ms → 遅いのは app
+    own_ms は「その地点から、1 つ内側の地点まで」にかかった時間（間のネットワークを含む）。
+    一番内側の地点では「その地点より先のすべて」になる。
+
+    機器ごとに時計がずれていても結果が変わらないよう、時刻の引き算は同じ地点の中だけで行い、
+    地点の並びは応答時間の長い順（外側から）とする。
+
+    制約:
+    - 各地点で TCP 接続が終端される構成では 5 タプルが一致しないため、つなぐ手がかりは
+      trace_id（X-Request-Id 等、または traceparent の trace-id）だけ。これが転送されて
+      いない環境では、別々のトランザクションにしか見えない
+    - 地点が 1 列に並ぶ構成（client → lb → app）を前提とする。1 つの地点から複数の
+      サービスへ枝分かれする場合、枝どうしの own_ms は正しく分けられない
+    - 1 地点でしか見えなかったトランザクションは比べられないので、slowest_hop は None
+    """
+    per_hop = {hop: get_http_transactions(data) for hop, data in captures.items()}
+
+    by_trace: dict[str, dict] = defaultdict(lambda: defaultdict(list))
     untraced = []
     for hop_name, txns in per_hop.items():
         for t in txns:
             if t.get("trace_id"):
-                by_trace[t["trace_id"]].append({**t, "hop": hop_name})
+                by_trace[t["trace_id"]][hop_name].append({**t, "hop": hop_name})
             else:
                 untraced.append({**t, "hop": hop_name})
 
-    def _parse_ts(s):
-        fmt = "%Y-%m-%d %H:%M:%S.%f" if "." in s else "%Y-%m-%d %H:%M:%S"
-        return datetime.strptime(s, fmt)
-
     e2e = []
-    for trace_id, hops in by_trace.items():
-        hops_sorted = sorted(hops, key=lambda x: x["request_ts"])
-        # 真のE2E区間は「最初のリクエスト」〜「最後のレスポンス」。どのホップが
-        # 外側（クライアントに最も近い）かを前提にしない、順序非依存の計算。
-        request_times  = [_parse_ts(h["request_ts"]) for h in hops_sorted]
-        response_times = [_parse_ts(h["response_ts"]) for h in hops_sorted]
-        span_ms = round((max(response_times) - min(request_times)).total_seconds() * 1000, 2) \
-                  if hops_sorted else 0.0
+    for trace_id, by_hop in by_trace.items():
+        timing = {hop: _busy_ms(txns) for hop, txns in by_hop.items()}
+        order = sorted(by_hop, key=lambda h: timing[h][0], reverse=True)    # 外側から
+        breakdown = []
+        for k, hop in enumerate(order):
+            inner = timing[order[k + 1]][0] if k + 1 < len(order) else 0.0
+            breakdown.append({"hop": hop, "response_ms": timing[hop][0],
+                              "own_ms": round(timing[hop][0] - inner, 2)})
         e2e.append({
             "trace_id": trace_id,
-            "hops": hops_sorted,
-            "hop_count": len(hops_sorted),
-            "total_latency_ms": sum(h["latency_ms"] for h in hops_sorted),
-            "e2e_span_ms": span_ms,
-            "slowest_hop": max(hops_sorted, key=lambda x: x["latency_ms"])["hop"] if hops_sorted else None,
+            "hops": [t for hop in order for t in sorted(by_hop[hop], key=lambda x: x["request_ts"])],
+            "hop_count": len(order),
+            "breakdown": breakdown,
+            "e2e_span_ms": max(span for _busy, span in timing.values()),
+            "slowest_hop": max(breakdown, key=lambda b: b["own_ms"])["hop"] if len(order) > 1 else None,
         })
 
     e2e.sort(key=lambda x: x["e2e_span_ms"], reverse=True)

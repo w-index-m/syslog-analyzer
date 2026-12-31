@@ -265,6 +265,52 @@ def test_scans():
         s["type"] == "port_scan" for s in pa.analyze_pcap(capture(mixed))["scan_patterns"]))
 
 
+def http_hop(txns, header="X-Request-Id: r1", c=C, v=V):
+    """1 地点の pcap。txns = [(要求の時刻, 応答までの ms), ...]"""
+    pk = []
+    for n, (t, ms) in enumerate(txns):
+        sp, req = 50000 + n, f"GET /api HTTP/1.1\r\nHost: x\r\n{header}\r\n\r\n".encode()
+        pk += [(T0 + t - 0.002, l3(c, v, sp, 80, S)),
+               (T0 + t, l3(c, v, sp, 80, P | A, req, 1001)),
+               (T0 + t + ms / 1000, l3(v, c, 80, sp, P | A, b"HTTP/1.1 200 OK\r\n\r\nok", 5001))]
+    return capture(sorted(pk, key=lambda x: x[0]))
+
+
+def e2e(**hops):
+    r = pa.correlate_e2e_transactions(hops)["correlated"]
+    return r[0] if len(r) == 1 else {"slowest_hop": f"{len(r)} 件に分かれた", "breakdown": [], "e2e_span_ms": None}
+
+
+def own(r):
+    return {b["hop"]: b["own_ms"] for b in r["breakdown"]}
+
+
+def test_e2e():
+    print("複数地点の突き合わせ")
+    client, lb, app = http_hop([(0, 480)]), http_hop([(.015, 450)]), http_hop([(.02, 440)])
+    r = e2e(client=client, lb=lb, app=app)
+    check("アプリが遅いときは app を指す", r["slowest_hop"] == "app", str(r))
+    check("隣どうしの差で内訳を出す", own(r) == {"client": 30, "lb": 10, "app": 440}, str(own(r)))
+    check("内訳の合計は全体の時間と同じ", sum(own(r).values()) == r["e2e_span_ms"] == 480, str(r))
+    r = e2e(client=client, lb=lb, app=http_hop([(.4, 50)]))
+    check("LB とアプリの間が遅いときは lb を指す", r["slowest_hop"] == "lb" and own(r)["lb"] == 400, str(r))
+    r = e2e(client=client, lb=http_hop([(.2, 60)]), app=http_hop([(.21, 50)]))
+    check("クライアントと LB の間が遅いときは client を指す", r["slowest_hop"] == "client", str(r))
+    for off in (-3, 3):
+        r = e2e(client=client, lb=lb, app=http_hop([(off, 440)]))
+        check(f"時計が {off} 秒ずれても結果が変わらない", (r["slowest_hop"], r["e2e_span_ms"]) == ("app", 480), str(r))
+    r = e2e(app=app, client=client, lb=lb)
+    check("渡す順番によらない", [b["hop"] for b in r["breakdown"]] == ["client", "lb", "app"], str(r))
+    r = e2e(client=client, app=http_hop([(.05, 100), (.2, 100)]))
+    check("内側の呼び出しが 2 回続くときは足す", own(r) == {"client": 280, "app": 200}, str(own(r)))
+    r = e2e(client=client, app=http_hop([(.05, 100), (.05, 100)]))
+    check("並列の呼び出しは二重に数えない", own(r) == {"client": 380, "app": 100}, str(own(r)))
+    check("1 地点だけなら遅い場所を決めない", e2e(client=client)["slowest_hop"] is None)
+    tp = "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-%s-01"
+    r = e2e(client=http_hop([(0, 480)], tp % "00f067aa0ba902b7"), app=http_hop([(.02, 440)], tp % "b7ad6b7169203331"))
+    check("traceparent は中継で parent-id が変わってもつながる", r["slowest_hop"] == "app", str(r))
+
+
 def test_speed():
     # 先読みだけのパターンは、書き方を誤ると長さの 2 乗で遅くなる。候補に残る語を混ぜて測る
     text = (b"decrypt negotiat intel chrome/87.0.4280.88 form-data " + b"word " * 1000)[:4096]
@@ -283,7 +329,7 @@ def _elapsed(rx, text):
 
 
 def main() -> int:
-    for t in (test_decode, test_unparsed, test_streams, test_direction, test_scans, test_speed):
+    for t in (test_decode, test_unparsed, test_streams, test_direction, test_scans, test_e2e, test_speed):
         t()
     print(f"{OK}/{OK + len(FAILS)} 件 OK")
     for f in FAILS:

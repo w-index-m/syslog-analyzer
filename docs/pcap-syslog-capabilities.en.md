@@ -223,7 +223,7 @@ flowchart LR
 | 🦈 tshark deep dive | Wireshark Expert Info, protocol hierarchy | Only where tshark is installed |
 | 🦈 llmshark | TTFT and inter-token latency of plain-text LLM streaming | Only after `pip install llmshark` |
 | 🧪 Suricata / Snort | Run the same pcap through an external IDS and compare it with the built-in detection (⑦ in section 3) | Suricata or Snort installed |
-| 🧩 MCP server | Exposes `analyze_pcap`, mail phishing scan, ATT&CK layer, grep, conversations, top talkers as tools | `pip install mcp` |
+| 🧩 MCP server | Exposes `analyze_pcap`, mail phishing scan, ATT&CK layer, grep, conversations, top talkers as tools | `pip install "mcp<2"` |
 
 ### ⑦ Run Suricata / Snort side by side
 
