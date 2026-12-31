@@ -25,6 +25,8 @@ FortiGate/Palo Alto/CiscoなどのUTM/IPSログから侵入検知・マルウェ
 >
 > 🗺️ **パケットキャプチャと syslog 受信でできることの図解は [docs/pcap-syslog-capabilities.ja.md](docs/pcap-syslog-capabilities.ja.md)**（スライド版: [日本語](docs/slides/pcap-syslog-capabilities.ja.pptx) / [English](docs/slides/pcap-syslog-capabilities.en.pptx)、解説動画: [pcap 解析のしくみ](docs/videos/pcap-analysis-explainer.mp4)）
 
+> 💼 **パケット解析に LLM を使う経営的メリットと、効果の測り方: [docs/slides/packet-llm-business-value.ja.pptx](docs/slides/packet-llm-business-value.ja.pptx)**（2枚。効果はまだ測っておらず、期待として書いています）
+
 > 🎬 **pcap解析のしくみを2分42秒で解説した動画: [docs/videos/pcap-analysis-explainer.mp4](docs/videos/pcap-analysis-explainer.mp4)**（日本語ナレーション、詳細は[docs/videos/README.md](docs/videos/README.md)）
 
 役に立ったら ⭐ **Star** をいただけると嬉しいです。
