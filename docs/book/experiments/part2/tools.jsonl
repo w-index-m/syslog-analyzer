@@ -1,0 +1,1 @@
+{"q": "total", "seed": 1, "calls": [{"name": "list_captures", "arguments": {}}, {"name": "overview", "arguments": {"name": "lab2_office.pcap"}}], "a": "The capture file lab2_office.pcap contains 145 packets.", "sec": 51}
