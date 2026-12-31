@@ -1,10 +1,11 @@
 """
-解説動画を作る（オフライン）。  python3 build.py ja | en | explainer-en
+解説動画を作る（オフライン）。  python3 build.py ja | en | explainer-en | short-<名前>.<ja か en>
 
   1. ナレーションを 1 文ずつ Piper で合成し、文の開始・終了時刻を記録する
   2. シーンの HTML を Playwright で 1 フレームずつ撮る（録画ではないので画質が崩れない）
   3. ffmpeg で映像・音声・BGM を合わせ、字幕（.srt）とチャプターも書き出す
 
+ショート（縦型）は ../shorts/scenes.py から作り、字幕を画面にも焼き込む。
 出力は out/ に置く。中間ファイルは work_<対象>/ に置く。
 """
 import importlib.util
@@ -25,6 +26,7 @@ TARGETS = {
                      "pcap-analysis-explainer.en", 0.35, 1.0),
 }
 LEAD_IN, TAIL, FPS, JOBS = 0.5, 0.9, 30, 3
+SHORTS = BASE.parent / "shorts"
 
 
 def run(*cmd, **kw):
@@ -41,6 +43,23 @@ def load(path):
     return mod
 
 
+def load_short(target):
+    """short-scan.ja のような対象から、横型と同じ形のデータを作る。"""
+    name, lang = target.removeprefix("short-").rsplit(".", 1)
+    mod = load(SHORTS / "scenes.py")
+    base = load(TARGETS[lang][0])
+    mod.SCENES = [(f"{name}{i}", html) for i, (html, _) in enumerate(mod.SHORTS[name][lang])]
+    mod.NARRATIONS = [lines for _, lines in mod.SHORTS[name][lang]]
+    mod.SPEAK = list(base.SPEAK) + mod.SPEAK[lang]
+    return mod, TARGETS[lang][1], f"short-{name}.{lang}", lang
+
+
+def burn_in(cues, limit):
+    """画面に焼き込む字幕。表示する時刻は CSS アニメーションで決める。"""
+    return "".join(f'<div class="cap" style="animation: cap {b - a:.3f}s linear {a:.3f}s"><span>{part}</span></div>'
+                   for x, y, text in cues for a, b, part in split_caption(x, y, text, limit))
+
+
 def spoken(text, table):
     """字幕の表記を読み上げ用に直す。長い語から順に、置き換えた所は二度触らない。"""
     table = dict(table)
@@ -52,9 +71,9 @@ def spoken(text, table):
     return re.sub(pat, lambda m: table[m.group()], text)
 
 
-def scene_audio(i, sentences, table, voice, gap, scale, work):
+def scene_audio(i, sentences, table, voice, gap, scale, work, lead, tail):
     """文ごとの音声をつなぎ、(wav, 長さ, [(開始, 終了, 文)]) を返す。"""
-    chunks, cues, t, params = [], [], LEAD_IN, None
+    chunks, cues, t, params = [], [], lead, None
     for k, s in enumerate(sentences):
         p = work / f"s{i:02d}_{k}.wav"
         run("piper", "--model", BASE / "piper_voices" / f"{voice}.onnx", "--length-scale", scale,
@@ -66,12 +85,12 @@ def scene_audio(i, sentences, table, voice, gap, scale, work):
         cues.append((t, t + dur, s))
         chunks += [data, b"\0" * (int(rate * gap) * width)]
         t += dur + gap
-    total = t - gap + TAIL
+    total = t - gap + tail
     out = work / f"scene{i:02d}.wav"
     with wave.open(str(out), "wb") as w:
         w.setparams(params)
-        w.writeframes(b"\0" * (int(rate * LEAD_IN) * width) + b"".join(chunks[:-1])
-                      + b"\0" * (int(rate * TAIL) * width))
+        w.writeframes(b"\0" * (int(rate * lead) * width) + b"".join(chunks[:-1])
+                      + b"\0" * (int(rate * tail) * width))
     return out, total, cues
 
 
@@ -112,23 +131,32 @@ def bgm_filter(dur):
 
 
 def main(target):
-    scenes_py, voice, name, gap, scale = TARGETS[target]
-    data = load(scenes_py)
+    short = target.startswith("short-")
+    if short:
+        data, voice, name, lang = load_short(target)
+        gap, scale, lead, tail, size = 0.25, 1.0, 0.25, 0.45, (1080, 1920)
+    else:
+        scenes_py, voice, name, gap, scale = TARGETS[target]
+        data, lang = load(scenes_py), "ja" if target == "ja" else "en"
+        lead, tail, size = LEAD_IN, TAIL, (1920, 1080)
     work, out = BASE / f"work_{target}", BASE / "out"
     work.mkdir(exist_ok=True); out.mkdir(exist_ok=True)
-    lang = "ja" if target == "ja" else "en"
     template = (BASE / "scene_template.html").read_text(encoding="utf-8")
+    if short:
+        template = template.replace("</style>", (SHORTS / "short.css").read_text(encoding="utf-8") + "</style>")
     table = getattr(data, "SPEAK", [])
 
     def one(i):
         (title, body), sentences = data.SCENES[i], data.NARRATIONS[i]
-        wav, dur, cues = scene_audio(i, sentences, table, voice, gap, scale, work)
+        wav, dur, cues = scene_audio(i, sentences, table, voice, gap, scale, work, lead, tail)
+        if short:
+            body += burn_in(cues, 26 if lang == "ja" else 60)
         html = work / f"scene{i:02d}.html"
-        step = max(0.5, (dur - LEAD_IN - TAIL) * 0.75 / 7)      # 図の出る間隔を話の長さに合わせる
+        step = max(0.5, (dur - lead - tail) * 0.75 / 7)      # 図の出る間隔を話の長さに合わせる
         html.write_text(template.replace("__LANG__", lang).replace("__STEP__", f"{step:.3f}s")
                         .replace("__SCENE_BODY__", body), encoding="utf-8")
         seg = work / f"seg{i:02d}.mp4"
-        run("node", BASE / "render_scene.js", html, f"{dur:.3f}", FPS, seg)
+        run("node", BASE / "render_scene.js", html, f"{dur:.3f}", FPS, seg, *size)
         return title, wav, seg, dur, cues
 
     with ThreadPoolExecutor(JOBS) as ex:
@@ -158,11 +186,13 @@ def main(target):
     (out / f"{name}.srt").write_text("\n".join(srt), encoding="utf-8")
     (work / "chapters.json").write_text(json.dumps(chapters, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{video}  {total:.1f}s")
+    if short:
+        return
     for c in chapters:
         print(f"{int(c['start']) // 60}:{int(c['start']) % 60:02d} {c['title']}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in TARGETS:
-        sys.exit(f"使い方: python3 build.py {' | '.join(TARGETS)}")
+    if len(sys.argv) != 2 or not (sys.argv[1] in TARGETS or sys.argv[1].startswith("short-")):
+        sys.exit(f"使い方: python3 build.py {' | '.join(TARGETS)} | short-<名前>.<ja か en>")
     main(sys.argv[1])

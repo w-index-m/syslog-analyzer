@@ -1,0 +1,23 @@
+/* 縦型（1080×1920）用の上書き。下 400px と右端は YouTube のボタンや題名が重なるので空けておく */
+html, body, #stage { width: 1080px; height: 1920px; }
+#stage { padding: 200px 130px 640px 90px; gap: 44px; }
+#stage::before { background: radial-gradient(circle at 50% 25%, rgba(63,208,201,0.13), transparent 60%); }
+h1 { font-size: 84px; line-height: 1.25; opacity: 1; animation: none; }   /* 切り替わりで空の画面を見せない */
+ h1.big { font-size: 112px; line-height: 1.2; }
+h1 b { color: var(--accent); }
+.chip, .codebox { font-size: 46px; padding: 28px 40px; } .codebox { font-size: 42px; }
+.pill { font-size: 46px; padding: 24px 44px; border-radius: 28px; text-align: center; }
+.sub { font-size: 44px; } .small, .note { font-size: 34px; } .col-label { font-size: 38px; }
+.arrow { font-size: 64px; } .num { font-size: 130px; font-weight: 800; line-height: 1.1; }
+.crit { color: var(--critical); } .acc { color: var(--accent); }
+.ports { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+.ports span { font-size: 46px; font-weight: 700; padding: 22px 0; width: 185px; text-align: center; border-radius: 14px;
+  border: 3px solid var(--medium); color: #ffc56b; background: var(--bg2); opacity: 0; animation: fadeUp 0.25s ease forwards; }
+.bar { width: 820px; opacity: 0; animation: fadeUp 0.6s ease forwards; }
+.bar p { display: flex; justify-content: space-between; font-size: 42px; margin: 0 0 14px; } .bar p b { font-size: 50px; }
+.bar i { display: block; height: 40px; border-radius: 6px; background: #24343a; overflow: hidden; }
+.bar i i { border-radius: 6px 4px 4px 6px; background: var(--accent); } .bar i i.low { background: #8fa3a8; }
+.cap { position: absolute; left: 60px; right: 130px; top: 1310px; text-align: center; font-size: 50px; font-weight: 700;
+  line-height: 1.4; opacity: 0; text-wrap: balance; word-break: auto-phrase; } .cap span { background: rgba(0,0,0,.72); padding: 6px 18px; border-radius: 8px;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+@keyframes cap { from { opacity: 1; } to { opacity: 1; } }

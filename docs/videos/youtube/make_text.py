@@ -110,6 +110,39 @@ Narration: Piper text-to-speech, voice en_US-ljspeech-high
          tags="packet analysis,pcap,network security,port scan,lateral movement,honeypot,deception technology,suricata,snort,mitre att&ck,ctf,network forensics,blue team"),
 ]
 
+# ショート: (名前, 言語, タイトル, 説明文, タグ, 関連動画)
+DEEP = {"ja": "pcap-analysis-deep-dive.ja.mp4", "en": "pcap-analysis-deep-dive.en.mp4"}
+NOTE = {"ja": "画面の通信は、説明用に作ったものです。\nナレーション: Piper（音声合成）/ 音声モデル ja_JP-kokoro-medium",
+        "en": "The traffic on screen is synthetic.\nNarration: Piper text-to-speech, voice en_US-ljspeech-high"}
+SHORTS = [
+    ("scan", "ja", "ポートスキャンは「名前」では見つけない #Shorts",
+     "ツールの名前ではなく、動きで見つけます。このツールの判定は「60秒以内に8個以上のポート」と「半分以上でデータのやり取りなし」。",
+     "ポートスキャン,Nmap,パケット解析,ネットワークセキュリティ"),
+    ("split", "ja", "攻撃を2つのパケットに分けたら見逃す？ #Shorts",
+     "1つずつ見ると決め手がない攻撃も、TCPのデータをつないでから照合すれば気づけます。",
+     "SQLインジェクション,TCP,パケット解析,IDS,ネットワークセキュリティ"),
+    ("timing", "ja", "50msと250ms、どちらも正しい？ #Shorts",
+     "同じ通信でも、パケットを取る場所で応答時間は変わります。サーバーを疑う前に確認したいことです。",
+     "パケットキャプチャ,Wireshark,応答時間,レイテンシ,ネットワーク"),
+    ("llm", "ja", "AIにパケット145行をそのまま渡した結果 #Shorts",
+     "6つの質問を5回ずつ。一覧をそのまま渡すと正解は30回中11回、先に数えた要約を渡すと30回でした。\n"
+     "Qwen2.5 7B Instruct と、合成したpcap 1つでの結果です。要約には、答えになる数字が入っています。",
+     "AI,LLM,パケット解析,Wireshark,生成AI,ネットワーク"),
+    ("scan", "en", "You don't find port scans by name #Shorts",
+     "Look at behavior, not tool names. This tool's rule: 8 or more ports within 60 seconds, with no data on at least half of them.",
+     "port scan,nmap,packet analysis,network security"),
+    ("split", "en", "Split an attack across two packets. Is it missed? #Shorts",
+     "One packet at a time, the key word isn't there. Join the TCP data first, and it is.",
+     "sql injection,tcp,packet analysis,ids,network security"),
+    ("timing", "en", "50 ms or 250 ms? Both are right #Shorts",
+     "Response time depends on where you capture. Check this before you blame the server.",
+     "packet capture,wireshark,latency,response time,networking"),
+    ("llm", "en", "We gave an AI 145 packets. It miscounted. #Shorts",
+     "Six questions, five runs each. Raw packet list: 11 of 30 correct. A summary counted by a program: 30 of 30.\n"
+     "One small model (Qwen2.5 7B Instruct) and one synthetic capture. The summary contained the numbers it needed.",
+     "ai,llm,packet analysis,wireshark,networking"),
+]
+
 HEAD = """# YouTube 投稿用の文章
 
 `make_text.py` で作ったファイルです。直すときは `make_text.py` を直してください。
@@ -160,6 +193,36 @@ def main():
 
 ```text
 {it['tags']}
+```
+
+""")
+    out.append("""# ショート（縦型・8本）
+
+動画は `docs/videos/shorts/` にあります。字幕は画面に入っているので、`.srt` は不要です。共通の設定は横型と同じです。
+
+- **関連動画**：YouTube Studio の「コンテンツ」でショートを選び、「関連動画」に下の横型の動画を設定します。先に横型を公開しておきます。
+- **リンク**：ショートの説明欄の URL は押せないので、案内には関連動画を使います。
+- **順番**：まとめて出さず、1本ずつ日を空けて出すと、どれが見られたかを比べやすくなります。
+
+""")
+    for n, (name, lang, title, body, tags) in enumerate(SHORTS, 1):
+        assert len(title) <= 100 and (VIDEOS / f"shorts/short-{name}.{lang}.mp4").exists()
+        out.append(f"""## S{n}. short-{name}.{lang}.mp4（{'日本語' if lang == 'ja' else '英語'}）
+
+関連動画: `{DEEP[lang]}`
+
+```text
+{title}
+```
+
+```text
+{body}
+
+{NOTE[lang]}
+```
+
+```text
+{tags}
 ```
 
 """)

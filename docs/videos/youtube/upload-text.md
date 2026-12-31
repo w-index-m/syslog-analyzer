@@ -220,3 +220,165 @@ Narration: Piper text-to-speech, voice en_US-ljspeech-high
 ```text
 packet analysis,pcap,network security,port scan,lateral movement,honeypot,deception technology,suricata,snort,mitre att&ck,ctf,network forensics,blue team
 ```
+
+# ショート（縦型・8本）
+
+動画は `docs/videos/shorts/` にあります。字幕は画面に入っているので、`.srt` は不要です。共通の設定は横型と同じです。
+
+- **関連動画**：YouTube Studio の「コンテンツ」でショートを選び、「関連動画」に下の横型の動画を設定します。先に横型を公開しておきます。
+- **リンク**：ショートの説明欄の URL は押せないので、案内には関連動画を使います。
+- **順番**：まとめて出さず、1本ずつ日を空けて出すと、どれが見られたかを比べやすくなります。
+
+## S1. short-scan.ja.mp4（日本語）
+
+関連動画: `pcap-analysis-deep-dive.ja.mp4`
+
+```text
+ポートスキャンは「名前」では見つけない #Shorts
+```
+
+```text
+ツールの名前ではなく、動きで見つけます。このツールの判定は「60秒以内に8個以上のポート」と「半分以上でデータのやり取りなし」。
+
+画面の通信は、説明用に作ったものです。
+ナレーション: Piper（音声合成）/ 音声モデル ja_JP-kokoro-medium
+```
+
+```text
+ポートスキャン,Nmap,パケット解析,ネットワークセキュリティ
+```
+
+## S2. short-split.ja.mp4（日本語）
+
+関連動画: `pcap-analysis-deep-dive.ja.mp4`
+
+```text
+攻撃を2つのパケットに分けたら見逃す？ #Shorts
+```
+
+```text
+1つずつ見ると決め手がない攻撃も、TCPのデータをつないでから照合すれば気づけます。
+
+画面の通信は、説明用に作ったものです。
+ナレーション: Piper（音声合成）/ 音声モデル ja_JP-kokoro-medium
+```
+
+```text
+SQLインジェクション,TCP,パケット解析,IDS,ネットワークセキュリティ
+```
+
+## S3. short-timing.ja.mp4（日本語）
+
+関連動画: `pcap-analysis-deep-dive.ja.mp4`
+
+```text
+50msと250ms、どちらも正しい？ #Shorts
+```
+
+```text
+同じ通信でも、パケットを取る場所で応答時間は変わります。サーバーを疑う前に確認したいことです。
+
+画面の通信は、説明用に作ったものです。
+ナレーション: Piper（音声合成）/ 音声モデル ja_JP-kokoro-medium
+```
+
+```text
+パケットキャプチャ,Wireshark,応答時間,レイテンシ,ネットワーク
+```
+
+## S4. short-llm.ja.mp4（日本語）
+
+関連動画: `pcap-analysis-deep-dive.ja.mp4`
+
+```text
+AIにパケット145行をそのまま渡した結果 #Shorts
+```
+
+```text
+6つの質問を5回ずつ。一覧をそのまま渡すと正解は30回中11回、先に数えた要約を渡すと30回でした。
+Qwen2.5 7B Instruct と、合成したpcap 1つでの結果です。要約には、答えになる数字が入っています。
+
+画面の通信は、説明用に作ったものです。
+ナレーション: Piper（音声合成）/ 音声モデル ja_JP-kokoro-medium
+```
+
+```text
+AI,LLM,パケット解析,Wireshark,生成AI,ネットワーク
+```
+
+## S5. short-scan.en.mp4（英語）
+
+関連動画: `pcap-analysis-deep-dive.en.mp4`
+
+```text
+You don't find port scans by name #Shorts
+```
+
+```text
+Look at behavior, not tool names. This tool's rule: 8 or more ports within 60 seconds, with no data on at least half of them.
+
+The traffic on screen is synthetic.
+Narration: Piper text-to-speech, voice en_US-ljspeech-high
+```
+
+```text
+port scan,nmap,packet analysis,network security
+```
+
+## S6. short-split.en.mp4（英語）
+
+関連動画: `pcap-analysis-deep-dive.en.mp4`
+
+```text
+Split an attack across two packets. Is it missed? #Shorts
+```
+
+```text
+One packet at a time, the key word isn't there. Join the TCP data first, and it is.
+
+The traffic on screen is synthetic.
+Narration: Piper text-to-speech, voice en_US-ljspeech-high
+```
+
+```text
+sql injection,tcp,packet analysis,ids,network security
+```
+
+## S7. short-timing.en.mp4（英語）
+
+関連動画: `pcap-analysis-deep-dive.en.mp4`
+
+```text
+50 ms or 250 ms? Both are right #Shorts
+```
+
+```text
+Response time depends on where you capture. Check this before you blame the server.
+
+The traffic on screen is synthetic.
+Narration: Piper text-to-speech, voice en_US-ljspeech-high
+```
+
+```text
+packet capture,wireshark,latency,response time,networking
+```
+
+## S8. short-llm.en.mp4（英語）
+
+関連動画: `pcap-analysis-deep-dive.en.mp4`
+
+```text
+We gave an AI 145 packets. It miscounted. #Shorts
+```
+
+```text
+Six questions, five runs each. Raw packet list: 11 of 30 correct. A summary counted by a program: 30 of 30.
+One small model (Qwen2.5 7B Instruct) and one synthetic capture. The summary contained the numbers it needed.
+
+The traffic on screen is synthetic.
+Narration: Piper text-to-speech, voice en_US-ljspeech-high
+```
+
+```text
+ai,llm,packet analysis,wireshark,networking
+```

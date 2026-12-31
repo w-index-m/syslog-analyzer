@@ -54,6 +54,20 @@ python3 docs/videos/story_pcap.py story.pcap
 
 ---
 
+## ショート動画（縦型 1080×1920・20〜40秒）
+
+| 内容 | 日本語 | 英語 |
+|---|---|---|
+| ポートスキャンは動きで見つける | [mp4](shorts/short-scan.ja.mp4) | [mp4](shorts/short-scan.en.mp4) |
+| 2つに分かれた攻撃を、つないで見つける | [mp4](shorts/short-split.ja.mp4) | [mp4](shorts/short-split.en.mp4) |
+| 応答時間は、取る場所で変わる | [mp4](shorts/short-timing.ja.mp4) | [mp4](shorts/short-timing.en.mp4) |
+| AIにパケットをそのまま渡した結果 | [mp4](shorts/short-llm.ja.mp4) | [mp4](shorts/short-llm.en.mp4) |
+
+字幕は画面に入っています。最後の1本は、Qwen2.5 7B Instruct と合成した pcap 1つ（145パケット）で試した結果です。
+原稿と図は [shorts/scenes.py](shorts/scenes.py) にあります。
+
+---
+
 ## YouTube への投稿
 
 タイトル、説明文、タグは [youtube/upload-text.md](youtube/upload-text.md) に、字幕とサムネイルは [youtube/](youtube/) にあります。
@@ -66,6 +80,8 @@ python3 docs/videos/story_pcap.py story.pcap
 - [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) (2 min 13 s): how a capture becomes findings and per-host risk scores. [Script](pcap-analysis-explainer.en-script.md)
 - [pcap-analysis-deep-dive.en.mp4](pcap-analysis-deep-dive.en.mp4) (3 min 46 s): how each detection decides, for viewers with some networking or security background. [Script](pcap-analysis-deep-dive.en-script.md)
 - [pcap-analysis-explainer.mp4](pcap-analysis-explainer.mp4) and [pcap-analysis-deep-dive.ja.mp4](pcap-analysis-deep-dive.ja.mp4) are the Japanese versions (the first is narrated by VOICEVOX:冥鳴ひまり).
+
+- [shorts/](shorts/): four vertical shorts (20 to 40 seconds each) in English and Japanese, with captions on screen.
 
 All traffic on screen is synthetic. `docs/videos/story_pcap.py` rebuilds the capture behind the explainers and prints what `analyze_pcap()` returns for it.
 Upload text, subtitles and thumbnails are in [youtube/](youtube/). Build steps and the licences of the voices and font are in [deep-dive-build/README.md](deep-dive-build/README.md).
