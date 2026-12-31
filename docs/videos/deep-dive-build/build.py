@@ -1,149 +1,168 @@
-import importlib
-import os
+"""
+解説動画を作る（オフライン）。  python3 build.py ja | en | explainer-en
+
+  1. ナレーションを 1 文ずつ Piper で合成し、文の開始・終了時刻を記録する
+  2. シーンの HTML を Playwright で 1 フレームずつ撮る（録画ではないので画質が崩れない）
+  3. ffmpeg で映像・音声・BGM を合わせ、字幕（.srt）とチャプターも書き出す
+
+出力は out/ に置く。中間ファイルは work_<対象>/ に置く。
+"""
+import importlib.util
+import json
+import re
 import subprocess
 import sys
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, BASE)
-
-LANG = sys.argv[1] if len(sys.argv) > 1 else "ja"
-assert LANG in ("ja", "en"), "usage: python3 build.py [ja|en]"
-
-data = importlib.import_module(f"scenes_data_{LANG}")
-NARRATIONS, SCENES = data.NARRATIONS, data.SCENES
-
-PIPER_MODEL = {
-    "ja": os.path.join(BASE, "piper_voices", "ja_JP-kokoro-medium.onnx"),
-    "en": os.path.join(BASE, "piper_voices", "en_US-lessac-medium.onnx"),
-}[LANG]
-
-OUT_NAME = {
-    "ja": "pcap-analysis-deep-dive.ja.mp4",
-    "en": "pcap-analysis-deep-dive.en.mp4",
-}[LANG]
-
-SCENES_DIR = os.path.join(BASE, f"scenes_{LANG}")
-AUDIO_DIR = os.path.join(BASE, f"audio_{LANG}")
-CLIPS_DIR = os.path.join(BASE, f"clips_{LANG}")
-SEGMENTS_DIR = os.path.join(BASE, f"segments_{LANG}")
-for d in (SCENES_DIR, AUDIO_DIR, CLIPS_DIR, SEGMENTS_DIR):
-    os.makedirs(d, exist_ok=True)
-
-with open(os.path.join(BASE, "scene_template.html"), encoding="utf-8") as f:
-    TEMPLATE = f.read()
+BASE = Path(__file__).resolve().parent
+TARGETS = {
+    # 対象: (シーン定義, 声, 出力名, 文の間の無音, 読む速さ)
+    "ja": (BASE / "scenes_data_ja.py", "ja_JP-kokoro-medium", "pcap-analysis-deep-dive.ja", 0.35, 1.0),
+    "en": (BASE / "scenes_data_en.py", "en_US-ljspeech-high", "pcap-analysis-deep-dive.en", 0.35, 1.0),
+    "explainer-en": (BASE.parent / "en-build" / "scenes_data.py", "en_US-ljspeech-high",
+                     "pcap-analysis-explainer.en", 0.35, 1.0),
+}
+LEAD_IN, TAIL, FPS, JOBS = 0.5, 0.9, 30, 3
 
 
-def ffprobe_duration(path):
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", path],
-        capture_output=True, text=True, check=True,
-    )
-    return float(out.stdout.strip())
+def run(*cmd, **kw):
+    p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+    if p.returncode:
+        raise RuntimeError(f"{cmd[0]} が失敗しました: {p.stderr[-1500:]}")
+    return p.stdout
 
 
-def main():
-    segment_paths = []
-    for i, ((title, body), narration) in enumerate(zip(SCENES, NARRATIONS), start=1):
-        print(f"=== [{LANG}] scene {i}: {title} ===")
-        audio_path = os.path.join(AUDIO_DIR, f"scene{i:02d}.wav")
-        subprocess.run(
-            ["piper", "--model", PIPER_MODEL, "--output_file", audio_path],
-            input=narration, text=True, check=True, capture_output=True,
-        )
-        audio_dur = ffprobe_duration(audio_path)
-        print(f"  narration duration: {audio_dur:.2f}s")
-
-        lead_in = 0.4
-        tail = 0.8
-        video_dur_ms = int((lead_in + audio_dur + tail) * 1000)
-
-        scene_html = TEMPLATE.replace("__SCENE_BODY__", body)
-        scene_path = os.path.join(SCENES_DIR, f"scene{i:02d}.html")
-        with open(scene_path, "w", encoding="utf-8") as f:
-            f.write(scene_html)
-
-        clip_out_dir = os.path.join(CLIPS_DIR, f"scene{i:02d}")
-        result = subprocess.run(
-            ["node", os.path.join(BASE, "render_scene.js"), scene_path,
-             str(video_dur_ms), clip_out_dir],
-            capture_output=True, text=True, check=True,
-        )
-        webm_path = result.stdout.strip()
-        print(f"  recorded: {webm_path}")
-
-        segment_path = os.path.join(SEGMENTS_DIR, f"segment{i:02d}.mp4")
-        subprocess.run(
-            ["ffmpeg", "-y", "-i", webm_path, "-i", audio_path,
-             "-filter_complex", f"[1:a]adelay={int(lead_in*1000)}|{int(lead_in*1000)}[a]",
-             "-map", "0:v", "-map", "[a]",
-             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30",
-             "-c:a", "aac", "-b:a", "192k",
-             "-t", str(lead_in + audio_dur + tail),
-             segment_path],
-            check=True, capture_output=True, text=True,
-        )
-        print(f"  segment: {segment_path}")
-        segment_paths.append(segment_path)
-
-    concat_list = os.path.join(BASE, f"concat_list_{LANG}.txt")
-    with open(concat_list, "w", encoding="utf-8") as f:
-        for p in segment_paths:
-            f.write(f"file '{p}'\n")
-
-    narrated_path = os.path.join(BASE, f"deep-dive.{LANG}.narrated.mp4")
-    subprocess.run(
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
-         "-c", "copy", narrated_path],
-        check=True, capture_output=True, text=True,
-    )
-    total_dur = ffprobe_duration(narrated_path)
-    print(f"\nnarrated video (no BGM): {narrated_path}  ({total_dur:.1f}s)")
-
-    bgm_path = os.path.join(BASE, f"bgm_{LANG}.wav")
-    build_bgm(bgm_path, total_dur)
-
-    final_path = os.path.join(BASE, OUT_NAME)
-    subprocess.run(
-        ["ffmpeg", "-y", "-i", narrated_path, "-i", bgm_path,
-         "-filter_complex",
-         f"[1:a]volume=0.5,atrim=0:{total_dur}[bgm];"
-         "[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]",
-         "-map", "0:v", "-map", "[aout]",
-         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-         final_path],
-        check=True, capture_output=True, text=True,
-    )
-    print(f"FINAL VIDEO (with BGM): {final_path}")
-    dur = ffprobe_duration(final_path)
-    print(f"total duration: {dur:.1f}s")
+def load(path):
+    spec = importlib.util.spec_from_file_location("scenes", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def build_bgm(out_path, duration_s):
-    """Synthesize a royalty-free ambient pad track entirely offline (no
-    external audio source — just sine tones, a slow tremolo, a lowpass
-    filter, and a long echo for an ambient-reverb feel)."""
-    dur = int(duration_s) + 2
-    subprocess.run(
-        ["ffmpeg", "-y",
-         "-f", "lavfi", "-i", f"sine=frequency=130.81:duration={dur}",
-         "-f", "lavfi", "-i", f"sine=frequency=196.00:duration={dur}",
-         "-f", "lavfi", "-i", f"sine=frequency=329.63:duration={dur}",
-         "-f", "lavfi", "-i", f"sine=frequency=493.88:duration={dur}",
-         "-filter_complex",
-         "[0:a]volume=0.22[a0];"
-         "[1:a]volume=0.16[a1];"
-         "[2:a]volume=0.10[a2];"
-         "[3:a]volume=0.05[a3];"
-         "[a0][a1][a2][a3]amix=inputs=4:duration=longest:normalize=0[mix];"
-         "[mix]tremolo=f=0.15:d=0.3[trem];"
-         "[trem]lowpass=f=1200[lp];"
-         "[lp]aecho=0.6:0.4:60|90:0.25|0.18[echo];"
-         f"[echo]afade=t=in:st=0:d=4,afade=t=out:st={dur-4}:d=4[out]",
-         "-map", "[out]", "-ar", "44100", out_path],
-        check=True, capture_output=True, text=True,
-    )
+def spoken(text, table):
+    """字幕の表記を読み上げ用に直す。長い語から順に、置き換えた所は二度触らない。"""
+    table = dict(table)
+    if not table:
+        return text
+    words = sorted(table, key=len, reverse=True)
+    pat = "|".join((r"(?<![A-Za-z0-9])" + re.escape(w) + r"(?![A-Za-z0-9])") if w.isascii() else re.escape(w)
+                   for w in words)
+    return re.sub(pat, lambda m: table[m.group()], text)
+
+
+def scene_audio(i, sentences, table, voice, gap, scale, work):
+    """文ごとの音声をつなぎ、(wav, 長さ, [(開始, 終了, 文)]) を返す。"""
+    chunks, cues, t, params = [], [], LEAD_IN, None
+    for k, s in enumerate(sentences):
+        p = work / f"s{i:02d}_{k}.wav"
+        run("piper", "--model", BASE / "piper_voices" / f"{voice}.onnx", "--length-scale", scale,
+            "--output_file", p, input=spoken(s, table))
+        with wave.open(str(p)) as w:
+            params, data = w.getparams(), w.readframes(w.getnframes())
+        rate, width = params.framerate, params.sampwidth * params.nchannels
+        dur = len(data) / width / rate
+        cues.append((t, t + dur, s))
+        chunks += [data, b"\0" * (int(rate * gap) * width)]
+        t += dur + gap
+    total = t - gap + TAIL
+    out = work / f"scene{i:02d}.wav"
+    with wave.open(str(out), "wb") as w:
+        w.setparams(params)
+        w.writeframes(b"\0" * (int(rate * LEAD_IN) * width) + b"".join(chunks[:-1])
+                      + b"\0" * (int(rate * TAIL) * width))
+    return out, total, cues
+
+
+def split_text(text, limit):
+    """長い文を、中央に近い句読点（英語は空白でも可）で分ける。"""
+    if len(text) <= limit:
+        return [text]
+    for pat in (r"[、。,:.](?=\s|[^\x00-\x7f])\s*", r"\s+"):
+        cuts = [m.end() for m in re.finditer(pat, text) if len(text) * 0.25 <= m.end() <= len(text) * 0.75]
+        if cuts:
+            c = min(cuts, key=lambda x: abs(x - len(text) / 2))
+            return split_text(text[:c].strip(), limit) + split_text(text[c:].strip(), limit)
+    return [text]
+
+
+def split_caption(start, end, text, limit):
+    """分けた字幕に、文字数に比例した時間を割り当てる。"""
+    parts = split_text(text, limit)
+    n, t = sum(map(len, parts)), start
+    for p in parts:
+        d = (end - start) * len(p) / n
+        yield t, t + d, p
+        t += d
+
+
+def srt_time(t):
+    ms = round(t * 1000)
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def bgm_filter(dur):
+    """正弦波だけで作る静かな BGM（外部の音源は使わない）。"""
+    return ("[1:a]volume=0.11[a0];[2:a]volume=0.08[a1];[3:a]volume=0.05[a2];[4:a]volume=0.025[a3];"
+            "[a0][a1][a2][a3]amix=inputs=4:normalize=0,tremolo=f=0.15:d=0.3,lowpass=f=1200,"
+            f"aecho=0.6:0.4:60|90:0.25|0.18,afade=t=in:d=3,afade=t=out:st={dur - 4:.2f}:d=4[bgm];"
+            "[0:a]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[voice];"
+            "[voice][bgm]amix=inputs=2:duration=first:normalize=0[out]")
+
+
+def main(target):
+    scenes_py, voice, name, gap, scale = TARGETS[target]
+    data = load(scenes_py)
+    work, out = BASE / f"work_{target}", BASE / "out"
+    work.mkdir(exist_ok=True); out.mkdir(exist_ok=True)
+    lang = "ja" if target == "ja" else "en"
+    template = (BASE / "scene_template.html").read_text(encoding="utf-8")
+    table = getattr(data, "SPEAK", [])
+
+    def one(i):
+        (title, body), sentences = data.SCENES[i], data.NARRATIONS[i]
+        wav, dur, cues = scene_audio(i, sentences, table, voice, gap, scale, work)
+        html = work / f"scene{i:02d}.html"
+        step = max(0.5, (dur - LEAD_IN - TAIL) * 0.75 / 7)      # 図の出る間隔を話の長さに合わせる
+        html.write_text(template.replace("__LANG__", lang).replace("__STEP__", f"{step:.3f}s")
+                        .replace("__SCENE_BODY__", body), encoding="utf-8")
+        seg = work / f"seg{i:02d}.mp4"
+        run("node", BASE / "render_scene.js", html, f"{dur:.3f}", FPS, seg)
+        return title, wav, seg, dur, cues
+
+    with ThreadPoolExecutor(JOBS) as ex:
+        scenes = list(ex.map(one, range(len(data.SCENES))))
+
+    for kind, idx in (("v", 2), ("a", 1)):
+        (work / f"{kind}.txt").write_text("".join(f"file '{s[idx]}'\n" for s in scenes))
+    run("ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", work / "v.txt", "-c", "copy", work / "v.mp4")
+    run("ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", work / "a.txt", "-c", "copy", work / "a.wav")
+    total = sum(s[3] for s in scenes)
+    tones = [a for f in (130.81, 196.00, 329.63, 493.88)
+             for a in ("-f", "lavfi", "-i", f"sine=frequency={f}:sample_rate=48000:duration={total:.2f}")]
+    run("ffmpeg", "-y", "-i", work / "a.wav", *tones, "-filter_complex", bgm_filter(total),
+        "-map", "[out]", "-ar", "48000", "-ac", "2", work / "mix.wav")
+    video = out / f"{name}.mp4"
+    run("ffmpeg", "-y", "-i", work / "v.mp4", "-i", work / "mix.wav", "-map", "0:v", "-map", "1:a",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", video)
+
+    srt, chapters, base, n = [], [], 0.0, 0
+    for title, _w, _s, dur, cues in scenes:
+        chapters.append({"start": round(base, 2), "title": title})
+        for a, b, text in cues:
+            for x, y, part in split_caption(base + a, base + b, text, 34 if lang == "ja" else 84):
+                n += 1
+                srt.append(f"{n}\n{srt_time(x)} --> {srt_time(y)}\n{part}\n")
+        base += dur
+    (out / f"{name}.srt").write_text("\n".join(srt), encoding="utf-8")
+    (work / "chapters.json").write_text(json.dumps(chapters, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{video}  {total:.1f}s")
+    for c in chapters:
+        print(f"{int(c['start']) // 60}:{int(c['start']) % 60:02d} {c['title']}")
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) != 2 or sys.argv[1] not in TARGETS:
+        sys.exit(f"使い方: python3 build.py {' | '.join(TARGETS)}")
+    main(sys.argv[1])

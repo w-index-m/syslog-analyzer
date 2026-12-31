@@ -16,3 +16,9 @@ yara_rules/imported/
 # 環境固有・機微情報: おとりホスト(ハニーポット)の実IP一覧
 # （漏れるとおとりの意味が無くなるため。サンプルは decoy_hosts.example.json）
 decoy_hosts.json
+
+# 解説動画の中間ファイル・音声モデル・フォント
+docs/videos/deep-dive-build/work_*/
+docs/videos/deep-dive-build/out/
+docs/videos/deep-dive-build/piper_voices/
+docs/videos/deep-dive-build/fonts/

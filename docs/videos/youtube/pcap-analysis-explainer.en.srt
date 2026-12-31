@@ -1,0 +1,119 @@
+1
+00:00:00,500 --> 00:00:03,931
+This is a quick look at how the tool reads a packet capture
+
+2
+00:00:03,931 --> 00:00:07,303
+and turns it into findings and a risk score for each host.
+
+3
+00:00:07,653 --> 00:00:10,927
+The capture is made up. No real traffic is involved.
+
+4
+00:00:12,327 --> 00:00:17,842
+First, it checks the first four bytes of the file to tell pcap from pcapng.
+
+5
+00:00:18,192 --> 00:00:21,153
+Then it goes through the capture one packet at a time.
+
+6
+00:00:22,553 --> 00:00:24,643
+Detections fall into two groups.
+
+7
+00:00:24,993 --> 00:00:29,230
+Signatures are matched against the contents while the capture is being read.
+
+8
+00:00:29,580 --> 00:00:34,073
+Behavior patterns are judged at the end, when every packet has been seen.
+
+9
+00:00:35,473 --> 00:00:39,931
+Here, the URL of an incoming request contains UNION SELECT.
+
+10
+00:00:40,281 --> 00:00:45,761
+It matches the signature WEB-SQLI-1, so the tool reports SQL injection.
+
+11
+00:00:47,161 --> 00:00:52,258
+One internal host sends SYN packets to twelve different ports on the same target.
+
+12
+00:00:52,608 --> 00:00:55,587
+Eight or more ports within sixty seconds,
+
+13
+00:00:55,587 --> 00:00:59,946
+with no data exchanged, is treated as a suspected port scan.
+
+14
+00:01:01,346 --> 00:01:06,442
+The same host also connects to one external address about every sixty seconds.
+
+15
+00:01:06,792 --> 00:01:10,597
+A rhythm that steady looks more like a program than a person,
+
+16
+00:01:10,597 --> 00:01:13,155
+so it is flagged as a possible C2 beacon.
+
+17
+00:01:14,555 --> 00:01:17,056
+Next come twenty queries for long,
+
+18
+00:01:17,056 --> 00:01:21,323
+random names under one domain, all answered with NXDOMAIN.
+
+19
+00:01:21,673 --> 00:01:25,005
+That looks more like DNS tunneling than normal lookups.
+
+20
+00:01:26,405 --> 00:01:31,758
+None of this decrypts TLS. The tool only looks at what is visible from the outside.
+
+21
+00:01:32,108 --> 00:01:35,552
+Here, the beacon connections don't give a server name,
+
+22
+00:01:35,552 --> 00:01:37,913
+and that is recorded as another sign.
+
+23
+00:01:39,313 --> 00:01:42,238
+Every finding adds points to the host it came from.
+
+24
+00:01:42,588 --> 00:01:48,788
+10.10.1.23 reaches eighty points from four different signs, which is rated critical.
+
+25
+00:01:49,138 --> 00:01:53,654
+The host that sent the SQL injection has twenty-five points, which is medium.
+
+26
+00:01:55,054 --> 00:01:57,928
+The results appear in the Packet Analysis tab.
+
+27
+00:01:57,928 --> 00:02:02,926
+You can export them for MITRE ATT&CK Navigator, and an AI diagnosis is optional.
+
+28
+00:02:03,276 --> 00:02:08,301
+Detection uses rules of thumb, so expect some false alarms and misses.
+
+29
+00:02:08,301 --> 00:02:10,741
+Always check the original packets.
+
+30
+00:02:11,091 --> 00:02:12,240
+Thanks for watching.

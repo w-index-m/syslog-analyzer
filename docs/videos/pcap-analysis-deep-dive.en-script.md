@@ -1,42 +1,99 @@
-# Packet Capture Analysis Deep Dive — Narration Script (English)
+# Packet capture deep dive — narration script
 
-This video is separate from [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4) (the tool-wide
-intro covering 9 basic points). This one **focuses specifically on the packet-capture analysis engine
-(`pcap_analyzer.py`) and goes deeper into what's actually implemented**, aimed at viewers with some
-networking/security background.
+Generated from `deep-dive-build/scenes_data_en.py` by `youtube/make_text.py`.
 
-All numbers, addresses, and domains on screen are synthetic (no real traffic involved).
+## 0:00 Introduction
 
-## Outline (11 scenes)
+> This video shows, step by step, how Syslog AI Analyzer examines a packet capture.
+>
+> All the traffic on screen was made up for this explanation.
 
-1. **Title** — How packet capture analysis works. A synthetic-data walkthrough.
-2. **Signature detection** — Over 1,200 rules imported from daffainfo/suricata-rules. An Aho-Corasick
-   pre-filter makes inspection roughly 20–30x faster.
-3. **Behavior-based detection** — Classic scanners (Nikto/Nuclei), AI autonomous pentest agents
-   (Strix/Cairn, which call Nmap/Nuclei internally), and zgrab2 are all caught by the same
-   User-Agent-independent behavioral pattern.
-4. **Multi-packet patterns** — 8 lateral-movement techniques, C2 beaconing (steady interval, no SNI),
-   DNS tunneling (random subdomains + NXDOMAIN).
-5. **Deception (decoy host) detection** — A single contact with a registered decoy IP adds +70 to the
-   risk score (critical). Near-zero false positives.
-6. **HTTP application response-time measurement** — Application-layer processing time, not TCP RTT.
-   Requests/responses paired FIFO within the same TCP flow. HTTPS is out of scope.
-7. **E2E correlation across multiple capture points** — A trace ID (X-Request-Id/traceparent) stitches
-   client → LB → app server → DB hops together and identifies the slowest one.
-8. **Risk-score aggregation** — Weighted points per detection type, summed per host, classified into
-   4 tiers (critical/high/medium/low).
-9. **MITRE ATT&CK Navigator export + AI diagnosis** — Findings auto-map to ATT&CK techniques and export
-   directly as a Navigator layer (JSON). An AI-written diagnosis is optional.
-10. **CTF / forensics features** — flag detection, automatic multi-layer decoding, image steganography
-    detection, file extraction.
-11. **Wrap-up** — Everything runs from a single uploaded pcap file, entirely offline.
+## 0:11 Signature detection
 
-## Production
+> First, signature detection. The tool compares the contents of the traffic with known attack patterns.
+>
+> It comes with 47 built-in signatures, and you can import Snort and Suricata rules as well.
+>
+> TCP data is joined together before matching, so an attack string split across two packets is still found.
 
-Built with the same fully-offline pipeline as [pcap-analysis-explainer.en.mp4](pcap-analysis-explainer.en.mp4)
-(see [en-build/](en-build/)), reused for both languages this time. Details in
-[deep-dive-build/README.md](deep-dive-build/README.md).
+## 0:32 Port scans
 
-- Narration: Piper neural TTS, offline. Japanese uses `ja_JP-kokoro-medium`; English uses `en_US-lessac-medium`.
-- Visuals: HTML/CSS animations recorded with Playwright (original motion graphics, not real Wireshark screens).
-- BGM: fully synthesized offline with ffmpeg (royalty-free).
+> Next, port scans. If a host tries eight or more ports within sixty seconds, and at least half of them carry no data, the tool suspects a scan.
+>
+> It looks at the behavior, not at the name of the tool.
+>
+> Nmap started by a person and Nmap started by an AI agent are found in the same way, if they behave in the same way.
+>
+> Tools like zgrab2, which check one port on many hosts, are caught by a separate rule.
+
+## 1:01 Patterns across packets
+
+> Some attacks can't be judged from a single packet.
+>
+> Lateral movement inside the network, using PsExec, WinRM or RDP.
+>
+> C2 beacons, which connect to the outside at a steady interval.
+>
+> And DNS tunneling, which asks for a large number of long, random names.
+>
+> For these, the tool looks at the whole capture.
+
+## 1:26 Decoy hosts
+
+> You can also use decoy hosts. You register addresses that nobody normally uses.
+>
+> Any machine that connects to one, even once, gets seventy points and is rated critical.
+>
+> Your own monitoring tools might touch a decoy too, so always check who connected.
+
+## 1:44 HTTP response time
+
+> The tool also measures HTTP response time: the time from seeing a request to seeing its response.
+>
+> That includes the round trip between the capture point and the server.
+>
+> The same exchange can take fifty milliseconds when captured at the server, and two hundred and fifty at the client.
+>
+> Only a server-side capture comes close to the server's processing time. HTTPS is not covered, because its contents are encrypted.
+
+## 2:13 Following one request
+
+> If you capture at several points at the same time, you can follow one request through them.
+>
+> The link is a trace ID, such as the X-Request-Id header. If your systems don't pass it on, the captures can't be joined.
+>
+> The outer times include the inner ones, so look at the difference between neighbors.
+>
+> In this example, the application server used four hundred and forty of the four hundred and eighty milliseconds.
+
+## 2:39 Risk score
+
+> Each sign that is found adds points to the host it came from.
+>
+> Twenty-five for a signature match, twenty for a port scan, twenty-five for a C2 beacon. That makes seventy, which is critical.
+>
+> Signs that are weak on their own become a reason to look at that host first.
+
+## 2:57 Reading the results
+
+> The results page lists possible risks in order: urgent, action needed, and check.
+>
+> Each one comes with the evidence and what to do next.
+>
+> Findings are also mapped to MITRE ATT&CK, and you can export them as a Navigator file.
+
+## 3:14 CTF challenges
+
+> It works for CTF network challenges, too.
+>
+> It can find flags, undo several layers of encoding, detect data hidden in images, and extract files.
+
+## 3:26 Summary
+
+> To start a basic analysis, you upload one pcap file.
+>
+> Detection runs on rules and statistics, so the AI diagnosis is optional.
+>
+> These are rules of thumb. There will be false alarms, and some attacks will be missed. Always check the original packets.
+>
+> Thanks for watching.

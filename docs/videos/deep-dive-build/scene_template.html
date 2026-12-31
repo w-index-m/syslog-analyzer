@@ -1,9 +1,9 @@
 <!doctype html>
-<html>
+<html lang="__LANG__">
 <head>
 <meta charset="utf-8">
+<link rel="stylesheet" href="../fonts/noto-sans-jp/index.css">
 <style>
-  @font-face { font-family: 'Inter'; src: local('Inter'); }
   :root {
     --bg: #0d1316;
     --bg2: #121a1e;
@@ -13,11 +13,12 @@
     --critical: #e8604f;
     --medium: #e8a33d;
     --line: #27373c;
+    --step: __STEP__;
   }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; width: 1920px; height: 1080px; background: var(--bg); color: var(--fg);
-    font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+    font-family: 'Noto Sans JP Variable', 'Noto Sans JP', sans-serif; font-feature-settings: 'palt';
     overflow: hidden;
   }
   #stage {
@@ -33,7 +34,7 @@
     font-size: 28px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent);
     opacity: 0; animation: fadeUp 0.8s ease forwards;
   }
-  h1 { font-size: 72px; font-weight: 700; margin: 0; text-align: center; letter-spacing: -0.01em;
+  h1 { font-size: 68px; font-weight: 700; margin: 0; text-align: center; letter-spacing: -0.01em;
     opacity: 0; animation: fadeUp 0.8s ease 0.15s forwards; }
   h1.big { font-size: 96px; }
   .sub { font-size: 34px; color: var(--muted); text-align: center;
@@ -50,7 +51,10 @@
     opacity: 0; animation: fadeUp 0.6s ease forwards;
   }
   .chip.accent { border-color: var(--accent); color: var(--accent); }
-  .small { font-size: 20px; color: var(--muted); }
+  .small { font-size: 24px; color: var(--muted); }
+  .note { font-size: 28px; color: var(--muted); border-left: 4px solid var(--medium); padding-left: 18px;
+    opacity: 0; animation: fadeUp 0.6s ease forwards; }
+  .anim { opacity: 0; animation: fadeUp 0.6s ease forwards; }
   .dim { color: var(--muted); }
   .arrow { font-size: 44px; color: var(--muted); opacity: 0; animation: fadeUp 0.6s ease forwards; }
   .arrow.down { font-size: 40px; }
@@ -66,6 +70,7 @@
     opacity: 0; animation: fadeUp 0.6s ease forwards;
   }
   .pill.critical { background: rgba(232,96,79,0.18); color: var(--critical); border: 1px solid var(--critical); }
+  .pill.info { background: rgba(63,208,201,0.14); color: var(--accent); border: 1px solid var(--accent); }
   .pill.medium { background: rgba(232,163,61,0.18); color: var(--medium); border: 1px solid var(--medium); }
   .alert {
     background: rgba(232,96,79,0.12); border: 1px solid var(--critical); color: var(--critical);
@@ -80,18 +85,18 @@
     opacity: 0; animation: fadeUp 0.6s ease forwards; }
   .tick { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
   .riskhost { font-size: 36px; font-weight: 700; }
-  .factor { font-size: 26px; color: var(--muted); }
+  .factor { font-size: 32px; color: var(--muted); }
   .score { font-size: 44px; font-weight: 800; margin-top: 10px; padding: 10px 24px; border-radius: 10px; }
   .score.critical { color: var(--critical); border: 1px solid var(--critical); }
   .score.medium { color: var(--medium); border: 1px solid var(--medium); }
 
-  .delay1 { animation-delay: 0.1s !important; }
-  .delay2 { animation-delay: 0.6s !important; }
-  .delay3 { animation-delay: 1.1s !important; }
-  .delay4 { animation-delay: 1.6s !important; }
-  .delay5 { animation-delay: 2.1s !important; }
-  .delay6 { animation-delay: 2.6s !important; }
-  .delay7 { animation-delay: 3.1s !important; }
+  .delay1 { animation-delay: calc(0.1s + var(--step) * 0) !important; }
+  .delay2 { animation-delay: calc(0.1s + var(--step) * 1) !important; }
+  .delay3 { animation-delay: calc(0.1s + var(--step) * 2) !important; }
+  .delay4 { animation-delay: calc(0.1s + var(--step) * 3) !important; }
+  .delay5 { animation-delay: calc(0.1s + var(--step) * 4) !important; }
+  .delay6 { animation-delay: calc(0.1s + var(--step) * 5) !important; }
+  .delay7 { animation-delay: calc(0.1s + var(--step) * 6) !important; }
 
   @keyframes fadeUp {
     from { opacity: 0; transform: translateY(14px); }

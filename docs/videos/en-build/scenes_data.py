@@ -1,40 +1,48 @@
 # -*- coding: utf-8 -*-
-"""Scene definitions for the English pcap-analysis-explainer video."""
+"""Scene definitions for the English pcap-analysis-explainer video.
+
+Built with ../deep-dive-build/build.py (target: explainer-en).
+"""
+
+SPEAK = [
+    ("AI", "A.I."), ("SQL", "sequel"), ("URL", "U R L"), ("TLS", "T L S"), ("SYN", "sin"), ("C2", "C two"),
+    ("DNS", "D N S"), ("NXDOMAIN", "N X domain"), ("MITRE ATT&CK", "mitre attack"), ("pcap", "P cap"), ("pcapng", "P cap N G"),
+    ("WEB-SQLI-1", "web S Q L I one"), ("10.10.1.23", "ten dot ten dot one dot twenty-three"),
+]
 
 NARRATIONS = [
-    "This is a quick walkthrough of how this tool reads a packet capture and turns it "
-    "into findings and a per-host risk score, using a synthetic, made-up capture, not real traffic.",
+    ["This is a quick look at how the tool reads a packet capture and turns it into findings and a risk score for each host.",
+     "The capture is made up. No real traffic is involved."],
 
-    "It starts by reading the first four bytes of the file to tell pcap from pcapng apart, "
-    "then reads the capture one packet at a time with dpkt. Nothing is buffered into memory all at once.",
+    ["First, it checks the first four bytes of the file to tell pcap from pcapng.",
+     "Then it goes through the capture one packet at a time."],
 
-    "Detections fall into two groups. Some are matched packet by packet as the capture is read; "
-    "that's signature matching. Others need the whole picture: behavior patterns that only show up "
-    "once every packet has been seen.",
+    ["Detections fall into two groups.",
+     "Signatures are matched against the contents while the capture is being read.",
+     "Behavior patterns are judged at the end, when every packet has been seen."],
 
-    "Here, an inbound request's U R L contains a UNION SELECT pattern. "
-    "It matches the WEB-SQLI-1 signature and immediately becomes an alert. No need to wait for more packets.",
+    ["Here, the URL of an incoming request contains UNION SELECT.",
+     "It matches the signature WEB-SQLI-1, so the tool reports SQL injection."],
 
-    "One internal host sends SYN packets to many different ports on the same target. "
-    "Once it passes eight distinct ports, that's flagged as a likely port scan.",
+    ["One internal host sends SYN packets to twelve different ports on the same target.",
+     "Eight or more ports within sixty seconds, with no data exchanged, is treated as a suspected port scan."],
 
-    "The same host also opens a TLS connection to one external address every sixty seconds or so, "
-    "with no server name in the handshake. That steady, machine-like rhythm, "
-    "not the bursty pattern of a real user, is flagged as possible C2 beaconing.",
+    ["The same host also connects to one external address about every sixty seconds.",
+     "A rhythm that steady looks more like a program than a person, so it is flagged as a possible C2 beacon."],
 
-    "Twenty queries for long, random-looking subdomains under the same base domain, "
-    "all coming back N X DOMAIN. A pattern consistent with D N S tunneling rather than normal lookups.",
+    ["Next come twenty queries for long, random names under one domain, all answered with NXDOMAIN.",
+     "That looks more like DNS tunneling than normal lookups."],
 
-    "None of this requires decrypting TLS. For the beaconing traffic, the tool simply records "
-    "that no S N I was presented. That absence is itself a signal.",
+    ["None of this decrypts TLS. The tool only looks at what is visible from the outside.",
+     "Here, the beacon connections don't give a server name, and that is recorded as another sign."],
 
-    "Every finding adds weighted points to its source host. Here, ten dot ten dot one dot twenty three "
-    "racks up eighty points from four separate behaviors and lands in the Critical band, "
-    "while the host that sent the SQL injection attempt sits at Medium. "
-    "No single behavior had to be severe on its own. It's the combination that matters.",
+    ["Every finding adds points to the host it came from.",
+     "10.10.1.23 reaches eighty points from four different signs, which is rated critical.",
+     "The host that sent the SQL injection has twenty-five points, which is medium."],
 
-    "All of this shows up in the Packet Analysis tab, can be exported as a MITRE ATT&CK Navigator layer, "
-    "and can optionally get an AI-written diagnosis on top. Thanks for watching.",
+    ["The results appear in the Packet Analysis tab. You can export them for MITRE ATT&CK Navigator, and an AI diagnosis is optional.",
+     "Detection uses rules of thumb, so expect some false alarms and misses. Always check the original packets.",
+     "Thanks for watching."],
 ]
 
 # (title, html_body) — html_body is injected into the scene template's #stage div.
@@ -87,10 +95,10 @@ SCENES = [
       <div class="row center delay1">
         <div class="chip">10.10.1.23</div>
         <div class="fan">&#8594;&#8594;&#8594;&#8594;&#8594;</div>
-        <div class="chip">10.10.1.10<br><span class="small">many ports</span></div>
+        <div class="chip">10.10.1.10<br><span class="small">12 ports</span></div>
       </div>
-      <div class="counter delay2">8+ distinct ports</div>
-      <div class="pill medium delay3">port scan flagged</div>
+      <div class="counter delay2">8 or more ports in 60 seconds, no data</div>
+      <div class="pill medium delay3">suspected port scan</div>
     """),
     ("C2 beaconing", """
       <h1>C2 beaconing</h1>
@@ -100,8 +108,8 @@ SCENES = [
         <div class="chip">203.0.113.50<br><span class="small">no SNI</span></div>
       </div>
       <div class="timeline delay2">
-        <div class="tick"></div><div class="tick"></div><div class="tick"></div>
-        <div class="tick"></div><div class="tick"></div><div class="tick"></div>
+        <div class="tick"></div><div class="tick"></div><div class="tick"></div><div class="tick"></div>
+        <div class="tick"></div><div class="tick"></div><div class="tick"></div><div class="tick"></div>
       </div>
       <div class="counter delay3">interval &#8776; 60s &middot; count: 8</div>
     """),
@@ -142,7 +150,7 @@ SCENES = [
         <div class="chip">AI diagnosis <span class="small">(optional)</span></div>
       </div>
       <div class="sub delay2">Syslog AI Analyzer &middot; NetScore AI</div>
-      <div class="sub delay3">&#9733; github.com/w-index-m/syslog-analyzer</div>
-      <div class="sub delay3">netscore-ai.streamlit.app</div>
+      <div class="sub delay3">github.com/w-index-m/syslog-analyzer</div>
+      <div class="note delay5">Expect false alarms and misses. Check the original packets.</div>
     """),
 ]

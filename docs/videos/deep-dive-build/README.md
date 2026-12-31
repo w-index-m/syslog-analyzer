@@ -1,94 +1,50 @@
-# Packet-capture deep-dive video build pipeline
+# 解説動画の作り方 / Video build pipeline
 
-Reproducible, fully offline pipeline used to render
-`docs/videos/pcap-analysis-deep-dive.ja.mp4` and
-`docs/videos/pcap-analysis-deep-dive.en.mp4` — an 11-scene video focused
-specifically on the packet-capture analysis engine (`pcap_analyzer.py`),
-covering everything implemented as of this build: signature detection at
-scale (daffainfo/suricata-rules + Aho-Corasick pre-filter), behavior-based
-detection that catches AI autonomous pentest tools (Strix/Cairn) and mass
-scanners (zgrab2) the same way it catches classic scanners, lateral
-movement / C2 beaconing / DNS tunneling, deception (decoy host) detection,
-HTTP application response-time measurement, E2E correlation across
-multiple capture points, risk-score aggregation, MITRE ATT&CK Navigator
-export, and CTF/forensics features. See
-`docs/videos/pcap-analysis-deep-dive.ja-script.md` and
-`...en-script.md` for the full outline.
+次の3本を作ります。どれもオフラインで動きます（音声モデルとフォントは最初に1回だけ取得）。
 
-This reuses the same approach as `docs/videos/en-build/` (see that
-directory's own README for more background), extended to build *both*
-languages from one script, driven by a CLI arg.
+| 対象 | 台本 | 出力 |
+|---|---|---|
+| `ja` | `scenes_data_ja.py` | `pcap-analysis-deep-dive.ja` |
+| `en` | `scenes_data_en.py` | `pcap-analysis-deep-dive.en` |
+| `explainer-en` | `../en-build/scenes_data.py` | `pcap-analysis-explainer.en` |
 
-## Requirements
+日本語の紹介動画 `pcap-analysis-explainer.mp4` は制作元が残っていないため、ここでは作り直せません。
 
-- [`piper`](https://github.com/OHF-Voice/piper1-gpl) (`pip install piper-tts`) — neural
-  TTS, fully offline once voice models are downloaded. Models are **not**
-  committed here (~60 MB each) — download them into `piper_voices/` (see
-  below).
-  - English: `en_US-lessac-medium` (same voice as `en-build/`)
-  - Japanese: `ja_JP-kokoro-medium` — also requires `pip install pyopenjtalk`
-    for Japanese phonemization (downloads its own dictionary on first use)
-- Node.js with `playwright` installed (Chromium) — records each scene as a
-  1920×1080 video by loading an HTML/CSS page, so the animations are
-  genuine, not a static-image slideshow
-- `ffmpeg` / `ffprobe`
-
-## How it works
-
-1. `scenes_data_ja.py` / `scenes_data_en.py` each hold the narration text
-   and HTML body for the 11 scenes, kept in sync with the matching
-   `pcap-analysis-deep-dive.*-script.md`.
-2. `build.py ja` or `build.py en` orchestrates, per scene:
-   - synthesizes narration with `piper` and measures its duration
-   - injects the scene's HTML into `scene_template.html`
-   - calls `render_scene.js` to record that page with Playwright for
-     `lead-in + narration + tail` seconds
-   - muxes the recorded video with the narration audio (delayed by the
-     lead-in) into an h264/aac segment
-3. All segments are concatenated into `deep-dive.<lang>.narrated.mp4`
-   (narration only, no BGM).
-4. `build_bgm()` synthesizes an ambient pad track with `ffmpeg`'s `lavfi`
-   sine-wave generators (same technique as `en-build/`) — no external
-   audio file is used, so there's no licensing question — and mixes it in
-   under the narration at low volume (verified with `ffmpeg -af
-   volumedetect` that narration's mean/max volume is unaffected) to
-   produce `pcap-analysis-deep-dive.<lang>.mp4`.
-
-## Regenerating
+## 準備
 
 ```bash
+cd docs/videos/deep-dive-build
 pip install piper-tts pyopenjtalk
-mkdir -p piper_voices
-curl -sL -o piper_voices/en_US-lessac-medium.onnx \
-  "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
-curl -sL -o piper_voices/en_US-lessac-medium.onnx.json \
-  "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
-curl -sL -o piper_voices/ja_JP-kokoro-medium.onnx \
-  "https://huggingface.co/rhasspy/piper-voices/resolve/main/ja/ja_JP/kokoro/medium/ja_JP-kokoro-medium.onnx"
-curl -sL -o piper_voices/ja_JP-kokoro-medium.onnx.json \
-  "https://huggingface.co/rhasspy/piper-voices/resolve/main/ja/ja_JP/kokoro/medium/ja_JP-kokoro-medium.onnx.json"
-
-apt-get install -y ffmpeg
-npm install playwright   # or point render_scene.js at an existing install
-python3 build.py ja
-python3 build.py en
+mkdir -p piper_voices fonts
+H=https://huggingface.co/rhasspy/piper-voices/resolve/main
+for f in ja/ja_JP/kokoro/medium/ja_JP-kokoro-medium en/en_US/ljspeech/high/en_US-ljspeech-high; do
+  for e in onnx onnx.json; do curl -sL -o "piper_voices/$(basename $f).$e" "$H/$f.$e"; done
+done
+npm pack @fontsource-variable/noto-sans-jp && tar xzf fontsource-variable-noto-sans-jp-*.tgz && mv package fonts/noto-sans-jp
 ```
 
-Intermediate artifacts (`scenes_<lang>/`, `audio_<lang>/`, `clips_<lang>/`,
-`segments_<lang>/`, `deep-dive.<lang>.narrated.mp4`, `bgm_<lang>.wav`,
-`concat_list_<lang>.txt`) and `piper_voices/` are not committed — only the
-final `pcap-analysis-deep-dive.*.mp4` files (moved up into `docs/videos/`)
-and this build pipeline's source files are kept in the repo.
+ほかに `ffmpeg` と、Playwright（Chromium）が必要です。Playwright の場所は環境変数 `PLAYWRIGHT` で変えられます。
 
-## Known limitations
+## 作る
 
-- Both narrations are synthesized voices (Piper neural TTS), not a human
-  voiceover and not VOICEVOX quality (the Japanese overview video,
-  `pcap-analysis-explainer.mp4`, used VOICEVOX:冥鳴ひまり, which this
-  sandbox has no access to).
-- Visuals are original CSS/HTML motion graphics built for this video, not
-  real Wireshark/UI screenshots.
-- This video is a companion to, not a replacement for,
-  `pcap-analysis-explainer.mp4` / `.en.mp4`, which cover the tool as a
-  whole; this one is scoped to packet-capture analysis only and assumes
-  some networking/security background.
+```bash
+python3 build.py ja             # en / explainer-en も同じ
+cp out/*.mp4 .. && cp out/*.srt ../youtube/
+python3 ../youtube/make_text.py # 投稿文と原稿を作り直す
+node ../youtube/thumbs.js       # サムネイル
+```
+
+- ナレーションは1文ずつ合成し、その時刻を字幕に使います。
+- 読み方がおかしい語は、台本の `SPEAK` に読みを足します。字幕の表記は変わりません。
+- 図は1フレームずつ撮影します。画面からはみ出すとエラーで止まります。
+
+## 使っている素材と利用条件
+
+| 素材 | 条件 |
+|---|---|
+| 英語の声 `en_US-ljspeech-high` | 元データの LJ Speech はパブリックドメイン |
+| 日本語の声 `ja_JP-kokoro-medium` | 元データの Kokoro Speech Dataset は CC0 |
+| Noto Sans JP | SIL Open Font License 1.1 |
+| BGM | ffmpeg の正弦波で合成（外部の音源なし） |
+
+以前の英語版で使っていた `en_US-lessac-medium` は、元データに独自の利用条件があるため、公開用には使いません。
